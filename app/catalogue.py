@@ -3,6 +3,7 @@
 search_restaurants() and get_menu() are plain functions, so the MCP tools can call them too.
 The routes at the bottom only connect them to URLs.
 """
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -47,13 +48,27 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
                 matching_dishes=len(matches),
                 price_from=min(d.price for d in matches),
                 eta_minutes=min(d.prep_minutes for d in matches) + travel,
+                dishes=[_menu_dish(d, user, travel) for d in matches] if filters.dish else [],
             ))
     results.sort(key=lambda r: (-r.rating, r.eta_minutes))  # best rated first, then quickest
     return SearchResponse(restaurants=results, note=None if results else
                           "Nothing matches these filters and is also safe for your diet and allergens.")
 
 
+def _words(text: str) -> set[str]:
+    """'Egg Biryanis (Large)' -> {'egg', 'biryani', 'large'}. The final s goes, so plurals match."""
+    return {word.removesuffix("s") for word in re.findall(r"\w+", text.lower())}
+
+
+def _name_matches(dish: Dish, search: str) -> bool:
+    """Whole words, so 'egg' does not find 'Veggie Bowl'."""
+    wanted = _words(search)
+    return bool(wanted) and wanted <= _words(dish.name)  # <= means "is a subset of"
+
+
 def _dish_matches(dish: Dish, user: User, filters: SearchFilters, travel: int) -> bool:
+    if filters.dish and not _name_matches(dish, filters.dish):
+        return False
     if filters.veg and dish.veg_type != "veg":
         return False
     if filters.max_price is not None and dish.price > filters.max_price:
@@ -63,23 +78,24 @@ def _dish_matches(dish: Dish, user: User, filters: SearchFilters, travel: int) -
     return dish_allowed(dish, user).allowed
 
 
+def _menu_dish(dish: Dish, user: User, travel: int | None) -> MenuDish:
+    verdict = dish_allowed(dish, user)
+    return MenuDish(
+        id=dish.id, name=dish.name, veg_type=dish.veg_type, jain_friendly=dish.jain_friendly,
+        spice_level=dish.spice_level, allergens=dish.allergens, price=dish.price,
+        prep_minutes=dish.prep_minutes, rating=dish.rating,
+        eta_minutes=None if travel is None else dish.prep_minutes + travel,
+        allowed=verdict.allowed, reason=verdict.reason,
+    )
+
+
 def get_menu(db: Session, user: User, restaurant_id: str) -> MenuResponse:
     """The whole menu. Dishes the user must not eat stay in the list, marked with the reason."""
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
         raise HTTPException(404, "No restaurant with that id")
     travel = travel_minutes(restaurant, user.city)
-
-    dishes = []
-    for dish in sorted(restaurant.dishes, key=lambda d: d.id):
-        verdict = dish_allowed(dish, user)
-        dishes.append(MenuDish(
-            id=dish.id, name=dish.name, veg_type=dish.veg_type, jain_friendly=dish.jain_friendly,
-            spice_level=dish.spice_level, allergens=dish.allergens, price=dish.price,
-            prep_minutes=dish.prep_minutes, rating=dish.rating,
-            eta_minutes=None if travel is None else dish.prep_minutes + travel,
-            allowed=verdict.allowed, reason=verdict.reason,
-        ))
+    dishes = [_menu_dish(d, user, travel) for d in sorted(restaurant.dishes, key=lambda d: d.id)]
     return MenuResponse(restaurant=RestaurantOut.model_validate(restaurant), dishes=dishes)
 
 

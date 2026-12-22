@@ -99,7 +99,7 @@ class Order(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
-    # PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED, or CANCELLED
+    # Only PLACED or CANCELLED is ever stored. The steps in between come from the time: see simulator.py.
     status: Mapped[str] = mapped_column(String(20), default="PLACED")
     total: Mapped[int]  # whole rupees
     # Copied from the profile when the order is placed, never from the request.
@@ -137,7 +137,7 @@ class Confirmation(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # random, from secrets.token_urlsafe
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     purpose: Mapped[str] = mapped_column(String(20))
-    # A hash of the cart's dish ids and quantities. If the cart changes after the preview, the id stops working.
+    # A hash of what the user saw: dishes, quantities, prices and address. If any of it changes, the id stops working.
     cart_fingerprint: Mapped[str] = mapped_column(String(64))
     total: Mapped[int]
     expires_at: Mapped[int]  # seconds since 1970 (UTC)

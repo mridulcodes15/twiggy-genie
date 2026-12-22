@@ -4,7 +4,7 @@ Every query filters by user.id, so nobody can see or change another person's car
 As in catalogue.py, the plain functions do the work and the routes at the bottom only call them.
 """
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import current_user
@@ -15,7 +15,19 @@ from .rules import dish_allowed
 from .schemas import MAX_QUANTITY, AddToCart, CartLine, CartResponse, ChangeQuantity, RestaurantOut
 
 
-def _cart_items(db: Session, user: User) -> list[CartItem]:
+def lock_user(db: Session, user: User) -> None:
+    """Make requests of the same user take turns: the second one waits here until the first commits.
+
+    The UPDATE changes nothing, but both Postgres and SQLite lock what is being updated.
+    Then we reload the profile, in case it changed while we waited.
+    Call this before reading the cart, or what you read may already be old.
+    """
+    db.execute(update(User).where(User.id == user.id).values(diet=User.diet)
+               .execution_options(synchronize_session=False))
+    db.refresh(user)
+
+
+def cart_items(db: Session, user: User) -> list[CartItem]:
     return list(db.scalars(
         select(CartItem)
         .where(CartItem.user_id == user.id)
@@ -25,7 +37,7 @@ def _cart_items(db: Session, user: User) -> list[CartItem]:
 
 
 def _find_item(db: Session, user: User, dish_id: str) -> CartItem:
-    for item in _cart_items(db, user):
+    for item in cart_items(db, user):
         if item.dish_id == dish_id:
             return item
     raise HTTPException(404, "That dish is not in your cart")
@@ -40,7 +52,7 @@ def _refuse_if_not_orderable(dish: Dish, user: User) -> None:
 
 
 def view_cart(db: Session, user: User) -> CartResponse:
-    items = _cart_items(db, user)
+    items = cart_items(db, user)
     if not items:
         return CartResponse(restaurant=None, items=[], total=0, eta_minutes=None, problems=[])
 
@@ -49,6 +61,8 @@ def view_cart(db: Session, user: User) -> CartResponse:
 
     # Check again on every view: the profile may have changed since the dish was added.
     problems = []
+    if len({item.dish.restaurant_id for item in items}) > 1:  # add_to_cart prevents this; a second look is cheap
+        problems.append("Your cart has dishes from more than one restaurant.")
     for item in items:
         verdict = dish_allowed(item.dish, user)
         if not verdict.allowed:
@@ -71,16 +85,13 @@ def view_cart(db: Session, user: User) -> CartResponse:
 
 
 def add_to_cart(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
+    lock_user(db, user)
     dish = db.get(Dish, dish_id)
     if dish is None:
         raise HTTPException(404, "No dish with that id")
     _refuse_if_not_orderable(dish, user)
 
-    # Lock this user's row until commit, so two adds at the same moment take turns.
-    # Works on Postgres; SQLite ignores it, which is fine for one person on a laptop.
-    db.execute(select(User.id).where(User.id == user.id).with_for_update())
-
-    items = _cart_items(db, user)
+    items = cart_items(db, user)
     if items and items[0].dish.restaurant_id != dish.restaurant_id:
         raise HTTPException(409, f"Your cart has dishes from {items[0].dish.restaurant.name}. "
                                  "Remove them before ordering from another restaurant.")
@@ -98,6 +109,7 @@ def add_to_cart(db: Session, user: User, dish_id: str, quantity: int) -> CartRes
 
 def change_quantity(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
     """Sets the quantity to this number (it does not add to it)."""
+    lock_user(db, user)
     item = _find_item(db, user, dish_id)
     _refuse_if_not_orderable(item.dish, user)
     item.quantity = quantity
@@ -107,6 +119,7 @@ def change_quantity(db: Session, user: User, dish_id: str, quantity: int) -> Car
 
 def remove_from_cart(db: Session, user: User, dish_id: str) -> CartResponse:
     """No safety check here: taking a dish out must always work."""
+    lock_user(db, user)
     db.delete(_find_item(db, user, dish_id))
     db.commit()
     return view_cart(db, user)

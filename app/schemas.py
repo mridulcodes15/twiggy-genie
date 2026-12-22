@@ -1,5 +1,6 @@
 """Shapes of the JSON going in and out. Pydantic rejects anything that does not fit."""
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -73,23 +74,24 @@ class RestaurantOut(BaseModel):
     is_open: bool
 
 
+# Each input has one definition here, shared by the REST routes and the MCP tools.
+DishName = Annotated[str, Field(min_length=1, max_length=100, description="Dish name, for example 'chicken biryani'. "
+                                "Every word must be in the name.")]
+Cuisine = Annotated[str, Field(description="South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, "
+                               "Desserts or Seafood.")]
+VegOnly = Annotated[bool, Field(description="True: only count vegetarian dishes.")]
+MaxPrice = Annotated[int, Field(gt=0, description="Highest price of one dish, in rupees.")]
+MinRating = Annotated[float, Field(ge=0, le=5, description="Lowest restaurant rating.")]
+MaxEta = Annotated[int, Field(gt=0, description="Longest delivery time in minutes, cooking + travel.")]
+
+
 class SearchFilters(BaseModel):
-    cuisine: str | None = Field(default=None, description="For example 'Chinese'. Upper/lower case does not matter.")
-    veg: bool = Field(default=False, description="True: only count vegetarian dishes.")
-    max_price: int | None = Field(default=None, gt=0, description="Highest price of one dish, in rupees.")
-    min_rating: float | None = Field(default=None, ge=0, le=5, description="Lowest restaurant rating.")
-    max_eta_minutes: int | None = Field(default=None, gt=0, description="Longest delivery time, prep + travel.")
-
-
-class SearchResult(RestaurantOut):
-    matching_dishes: int  # dishes that fit the filters AND are safe for this user
-    price_from: int  # cheapest matching dish
-    eta_minutes: int  # quickest matching dish + travel
-
-
-class SearchResponse(BaseModel):
-    restaurants: list[SearchResult]
-    note: str | None = None  # says why the list is empty
+    dish: DishName | None = None
+    cuisine: Cuisine | None = None
+    veg: VegOnly = False
+    max_price: MaxPrice | None = None
+    min_rating: MinRating | None = None
+    max_eta_minutes: MaxEta | None = None
 
 
 class MenuDish(BaseModel):
@@ -112,18 +114,35 @@ class MenuResponse(BaseModel):
     dishes: list[MenuDish]
 
 
+class SearchResult(RestaurantOut):
+    matching_dishes: int  # dishes that fit the filters AND are safe for this user
+    price_from: int  # cheapest matching dish
+    eta_minutes: int  # quickest matching dish + travel
+    dishes: list[MenuDish]  # the matching dishes, filled in only when searching by dish name
+
+
+class SearchResponse(BaseModel):
+    restaurants: list[SearchResult]
+    note: str | None = None  # says why the list is empty
+
+
 # ---------- Cart ----------
 
 MAX_QUANTITY = 50  # of one dish in one cart: enough for an office, stops typos like 1000
 
 
+# Never a name: one restaurant can have several dishes with the same name.
+DishId = Annotated[str, Field(description="A dish id such as D0001, from get_menu or search_restaurants.")]
+Quantity = Annotated[int, Field(ge=1, le=MAX_QUANTITY)]
+
+
 class AddToCart(BaseModel):
-    dish_id: str  # never a name: one restaurant can have several dishes with the same name
-    quantity: int = Field(default=1, ge=1, le=MAX_QUANTITY)
+    dish_id: DishId
+    quantity: Quantity = 1
 
 
 class ChangeQuantity(BaseModel):
-    quantity: int = Field(ge=1, le=MAX_QUANTITY)
+    quantity: Quantity
 
 
 class CartLine(BaseModel):
@@ -140,3 +159,63 @@ class CartResponse(BaseModel):
     total: int
     eta_minutes: int | None
     problems: list[str]  # anything here means this cart cannot be ordered as it is
+
+
+# ---------- Preview and orders ----------
+
+MaxTotal = Annotated[int, Field(gt=0, description="Refuse if the whole cart costs more than this, in rupees.")]
+
+
+class PreviewRequest(BaseModel):
+    max_total: MaxTotal | None = None
+
+
+class PreviewResponse(BaseModel):
+    cart: CartResponse  # includes total, ETA and problems
+    delivery_city: str
+    delivery_address: str  # from the profile; empty if the profile has none
+    budget_warning: str | None  # only a warning: the order is still possible
+    needs_second_confirmation: bool  # True above Rs 2,000
+    confirmation_id: str | None  # None when the cart has problems: there is nothing safe to confirm
+    expires_at: datetime | None
+
+
+class PlaceOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # so sending an address is an error, not silently ignored
+
+    confirmation_id: str
+
+
+OrderId = Annotated[int, Field(ge=1, le=2_147_483_647, description="The id from place_order.")]
+OrderStatus = Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
+
+
+class OrderLine(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    dish_id: str
+    name: str
+    unit_price: int
+    quantity: int
+
+
+class OrderOut(BaseModel):
+    id: int
+    status: OrderStatus
+    restaurant_name: str
+    items: list[OrderLine]
+    total: int
+    delivery_city: str
+    delivery_address: str
+    placed_at: datetime
+    eta_minutes: int  # promised when the order was placed
+    minutes_left: int  # until delivery; 0 once delivered or cancelled
+    can_cancel: bool
+
+
+class PlaceOrderResponse(BaseModel):
+    placed: bool  # False: nothing was ordered, a second confirmation is needed
+    message: str
+    confirmation_id: str | None  # the second id, only when placed is False
+    expires_at: datetime | None
+    order: OrderOut | None

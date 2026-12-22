@@ -83,3 +83,33 @@ def test_descriptions_are_never_returned(client, login):
         assert page.status_code == 200
         assert "description" not in page.text
         assert "Baker Street" not in page.text and "pre-approved" not in page.text
+
+
+def test_search_by_dish_name(client, login):
+    found = search(client, login(city="Mumbai"), dish="Chicken biryanis")
+    assert found
+    for r in found:
+        assert r["matching_dishes"] == len(r["dishes"]) > 0
+        assert all("Chicken Biryani" in d["name"] and d["allowed"] for d in r["dishes"])
+
+
+def test_search_by_dish_name_leaves_out_unsafe_dishes(client, login):
+    assert search(client, login("nonveg", city="Mumbai"), dish="prawn curry")
+    assert search(client, login("nonveg", ["shellfish"], "Mumbai"), dish="prawn curry") == []
+    assert search(client, login("veg", city="Mumbai"), dish="chicken") == []
+
+
+def test_dish_name_works_together_with_other_filters(client, login):
+    found = search(client, login(city="Mumbai"), dish="biryani", max_price=300)
+    assert found
+    assert all("Biryani" in d["name"] and d["price"] <= 300 for r in found for d in r["dishes"])
+
+
+def test_dish_name_matches_whole_words_only(client, login):
+    assert search(client, login(), dish="dos") == []
+    assert search(client, login(), dish="!!!") == []
+    assert client.get(URL, headers=login(), params={"dish": ""}).status_code == 422
+
+
+def test_dishes_are_listed_only_when_searching_by_name(client, login):
+    assert all(r["dishes"] == [] for r in search(client, login()))
