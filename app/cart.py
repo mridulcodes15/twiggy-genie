@@ -1,0 +1,136 @@
+"""The cart: one per user, holding dishes from one restaurant.
+
+Every query filters by user.id, so nobody can see or change another person's cart.
+As in catalogue.py, the plain functions do the work and the routes at the bottom only call them.
+"""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from .auth import current_user
+from .db import get_db
+from .eta import travel_minutes
+from .models import CartItem, Dish, User
+from .rules import dish_allowed
+from .schemas import MAX_QUANTITY, AddToCart, CartLine, CartResponse, ChangeQuantity, RestaurantOut
+
+
+def _cart_items(db: Session, user: User) -> list[CartItem]:
+    return list(db.scalars(
+        select(CartItem)
+        .where(CartItem.user_id == user.id)
+        .options(joinedload(CartItem.dish).joinedload(Dish.restaurant))
+        .order_by(CartItem.id)
+    ))
+
+
+def _find_item(db: Session, user: User, dish_id: str) -> CartItem:
+    for item in _cart_items(db, user):
+        if item.dish_id == dish_id:
+            return item
+    raise HTTPException(404, "That dish is not in your cart")
+
+
+def _refuse_if_not_orderable(dish: Dish, user: User) -> None:
+    verdict = dish_allowed(dish, user)
+    if not verdict.allowed:
+        raise HTTPException(403, verdict.reason)
+    if not dish.restaurant.is_open:
+        raise HTTPException(409, f"{dish.restaurant.name} is closed and cannot take orders")
+
+
+def view_cart(db: Session, user: User) -> CartResponse:
+    items = _cart_items(db, user)
+    if not items:
+        return CartResponse(restaurant=None, items=[], total=0, eta_minutes=None, problems=[])
+
+    restaurant = items[0].dish.restaurant
+    travel = travel_minutes(restaurant, user.city)
+
+    # Check again on every view: the profile may have changed since the dish was added.
+    problems = []
+    for item in items:
+        verdict = dish_allowed(item.dish, user)
+        if not verdict.allowed:
+            problems.append(f"{item.dish.name} ({item.dish_id}): {verdict.reason}")
+    if not restaurant.is_open:
+        problems.append(f"{restaurant.name} is closed and cannot take orders.")
+    if travel is None:
+        problems.append(f"{restaurant.name} is in {restaurant.city} and cannot deliver to {user.city}.")
+
+    lines = [CartLine(dish_id=i.dish_id, name=i.dish.name, unit_price=i.dish.price, quantity=i.quantity,
+                      line_total=i.dish.price * i.quantity) for i in items]
+    return CartResponse(
+        restaurant=RestaurantOut.model_validate(restaurant),
+        items=lines,
+        total=sum(line.line_total for line in lines),
+        # The kitchen cooks everything at once, so the slowest dish decides.
+        eta_minutes=None if travel is None else max(i.dish.prep_minutes for i in items) + travel,
+        problems=problems,
+    )
+
+
+def add_to_cart(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
+    dish = db.get(Dish, dish_id)
+    if dish is None:
+        raise HTTPException(404, "No dish with that id")
+    _refuse_if_not_orderable(dish, user)
+
+    # Lock this user's row until commit, so two adds at the same moment take turns.
+    # Works on Postgres; SQLite ignores it, which is fine for one person on a laptop.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+
+    items = _cart_items(db, user)
+    if items and items[0].dish.restaurant_id != dish.restaurant_id:
+        raise HTTPException(409, f"Your cart has dishes from {items[0].dish.restaurant.name}. "
+                                 "Remove them before ordering from another restaurant.")
+
+    existing = next((i for i in items if i.dish_id == dish.id), None)
+    if existing is None:
+        db.add(CartItem(user_id=user.id, dish_id=dish.id, quantity=quantity))
+    elif existing.quantity + quantity > MAX_QUANTITY:
+        raise HTTPException(409, f"You can have at most {MAX_QUANTITY} of one dish")
+    else:
+        existing.quantity += quantity
+    db.commit()
+    return view_cart(db, user)
+
+
+def change_quantity(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
+    """Sets the quantity to this number (it does not add to it)."""
+    item = _find_item(db, user, dish_id)
+    _refuse_if_not_orderable(item.dish, user)
+    item.quantity = quantity
+    db.commit()
+    return view_cart(db, user)
+
+
+def remove_from_cart(db: Session, user: User, dish_id: str) -> CartResponse:
+    """No safety check here: taking a dish out must always work."""
+    db.delete(_find_item(db, user, dish_id))
+    db.commit()
+    return view_cart(db, user)
+
+
+router = APIRouter(prefix="/api/cart", tags=["cart"])
+
+
+@router.get("", response_model=CartResponse)
+def view_route(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return view_cart(db, user)
+
+
+@router.post("/items", response_model=CartResponse)
+def add_route(body: AddToCart, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return add_to_cart(db, user, body.dish_id, body.quantity)
+
+
+@router.patch("/items/{dish_id}", response_model=CartResponse)
+def change_route(dish_id: str, body: ChangeQuantity,
+                 user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return change_quantity(db, user, dish_id, body.quantity)
+
+
+@router.delete("/items/{dish_id}", response_model=CartResponse)
+def remove_route(dish_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return remove_from_cart(db, user, dish_id)
