@@ -1,15 +1,14 @@
-"""Database connection. SQLite on your laptop; set DATABASE_URL to change it."""
-import os
-
+"""Database connection. SQLite unless DATABASE_URL is set."""
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./twiggy.db")
+from .settings import DATABASE_URL
 
 # SQLite refuses to share a connection across threads unless told otherwise.
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+# pool_pre_ping: Neon closes idle connections when it goes to sleep, so test each one before using it.
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 

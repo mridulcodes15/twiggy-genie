@@ -98,6 +98,8 @@ Considered: check, then mark.
 **21. Each user's requests take turns (`lock_user`).**
 Why: two different previews of one cart are two valid ids, so decision 20 alone would not stop two orders.
 Considered: `SELECT ... FOR UPDATE` (SQLite ignores it); one live id per user (a second preview would break the first).
+Measured on Postgres without the lock: two previews placed together deadlock and one call crashes, a dish added
+during the order is lost, and a diet change during the order is missed. Each has a test.
 
 **22. After an order, the user's other unused ids stop working.**
 Why: an old preview must not order the same cart again later.
@@ -158,3 +160,51 @@ Considered: both on, with an address list to remember at deployment.
 **34. The MCP tests start a real server process.**
 Why: they cover the network, the login and the SDK together, as a grader would.
 Considered: calling the tools inside the test process.
+
+## Deployment
+
+**35. Postgres through psycopg 3, and both address forms are accepted.**
+Why: hosts write `postgres://` or `postgresql://`, but SQLAlchemy needs the driver named. We add it.
+Considered: asking people to edit the address by hand; psycopg2 (older).
+
+**36. Settings are read in one file, and real environment variables win over `.env`.**
+Why: one place to look, and a forgotten `.env` on a server cannot override the host's settings.
+Considered: reading them wherever they are needed.
+
+**37. `pytest` uses SQLite; `pytest --postgres` uses a temporary schema that is deleted afterwards.**
+Why: the quick run stays quick, and Postgres runs start empty and cannot disturb each other.
+If the app ever points at another database than the test one, the run stops at once.
+Considered: always Postgres (minutes instead of seconds); emptying the tables first (dangerous with a wrong address).
+
+**38. `/health` does not touch the database; `/health/db` does.**
+Why: hosts check every few seconds, which would keep Neon awake and use up its free hours. The link must last until
+31 January.
+Considered: one route that always checks the database.
+
+**39. Connections are tested before use (`pool_pre_ping`).**
+Why: Neon closes idle connections when it sleeps. Without this, the first call afterwards would fail.
+The price is one short extra trip to the database.
+Considered: opening a new connection every time (slower).
+
+**40. CORS allows localhost and the addresses in `ALLOWED_ORIGINS`, without cookies.**
+Why: the web app will be on another domain. People are identified by token, so cookies are not needed.
+The same list is used for the MCP Origin check.
+Considered: allowing every address (`*`). The token would still protect the data, but there is no need for it.
+
+**41. `SIMULATOR_SPEED` stays 1.**
+Why: none of the 40 intents mentions tracking or cancelling, so nothing asks for faster orders. A higher speed also
+shortens the time to cancel: at 10, the 2 minutes become 12 seconds, and a slow assistant would miss it.
+Considered: 10 or 60, so that graders see an order move. It can be changed on the server at any time.
+
+**42. Exact versions in `requirements.txt`, and Python 3.11 in `.python-version`.**
+Why: the server then runs what was tested.
+Considered: leaving versions open (a new release could break the live link).
+
+**43. The start command trusts the host's proxy headers.**
+Why: otherwise a call to `/mcp/` would be redirected to `http://` instead of `https://`. We never use the caller's
+IP address, so a faked header gains nothing.
+Considered: the default, which trusts only the same machine.
+
+**44. Search results and lists have a fixed order.**
+Why: Postgres gives rows in any order unless asked, so equal ratings could swap places between two searches.
+Considered: relying on the order seen in SQLite.

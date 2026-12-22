@@ -2,8 +2,9 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from . import cart, catalogue, orders
@@ -13,6 +14,7 @@ from .mcp_server import mcp, mcp_app
 from .models import User
 from .schemas import Credentials, Profile, ProfileResponse, SignupRequest, TokenResponse
 from .seed import load_catalogue
+from .settings import ALLOWED_ORIGINS
 
 
 @asynccontextmanager
@@ -28,6 +30,33 @@ app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
 app.include_router(catalogue.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+
+# A browser asks us first whether a page from another domain may call us (CORS).
+# Cookies stay off: we identify people by bearer token only.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["*"],
+    expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
+)
+
+
+@app.get("/health")
+def health():
+    """Is the server up? Does not touch the database, so frequent checks let Neon go to sleep."""
+    return {"status": "ok"}
+
+
+@app.get("/health/db")
+def health_db(db: Session = Depends(get_db)):
+    """Is the database reachable too? The reason stays out of the answer: it can contain the address."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(503, "The database is not reachable")
+    return {"status": "ok"}
 
 
 @app.post("/api/signup", response_model=TokenResponse, status_code=201)

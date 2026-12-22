@@ -1,8 +1,14 @@
 # Twiggy Genie
 
-Order food from any AI assistant over MCP. Work in progress.
+Order food from any AI assistant over MCP. Work in progress: the commerce API and the MCP server are
+finished; the web app and the evals are next.
+
+- How it is built: [ARCHITECTURE.md](ARCHITECTURE.md)
+- Why it is built that way: [DECISIONS.md](DECISIONS.md)
 
 ## Run locally
+
+You need Python 3.11 or newer.
 
 ```bash
 python -m venv .venv
@@ -11,9 +17,29 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Interactive API docs: http://127.0.0.1:8000/docs
+The first start creates the tables and loads 120 restaurants and 3,000 dishes from `data/`.
+
+- API docs: http://127.0.0.1:8000/docs
+- MCP server: http://127.0.0.1:8000/mcp
+- Health: `/health` (is the server up?) and `/health/db` (is the database reachable too?)
+
+### Settings
+
+Settings are environment variables. For local use, copy `.env.example` to `.env`.
+
+| Name | Meaning | When empty |
+|---|---|---|
+| `DATABASE_URL` | Postgres address, `postgres://` or `postgresql://` | a local SQLite file, `twiggy.db` |
+| `TEST_DATABASE_URL` | a separate Postgres for `pytest --postgres` | those tests cannot run |
+| `ALLOWED_ORIGINS` | web apps on other domains that may call us, separated by commas | only pages on localhost |
+| `SIMULATOR_SPEED` | how fast orders move; 60 means one second counts as a minute | 1, real time |
+
+If `.env` holds your real `DATABASE_URL`, the local server uses that real database.
+Leave it empty while developing.
 
 ## Get a test token
+
+`POST /api/eval/token` creates a new user with the profile you send and returns their token. No login needed.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/eval/token \
@@ -21,10 +47,63 @@ curl -X POST http://127.0.0.1:8000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanuts"],"city":"Mumbai","budget":500}'
 ```
 
-Send it as `Authorization: Bearer <token>`.
+In PowerShell:
+
+```powershell
+$body = '{"diet":"veg","allergens":["peanuts"],"city":"Mumbai","budget":500}'
+$token = (Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/eval/token -ContentType application/json -Body $body).token
+```
+
+| Field | Values |
+|---|---|
+| `diet` | required: `veg`, `jain`, `eggetarian` or `nonveg` |
+| `city` | required: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune |
+| `allergens` | optional list, such as `["peanuts", "dairy"]` |
+| `budget` | optional, in rupees; 500 if left out |
+| `address` | optional |
+
+Send the token with every call, to the API and to `/mcp`: `Authorization: Bearer <token>`. It works for 90 days.
+
+## Connect MCP Inspector
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is a web page for trying out MCP servers.
+You need Node.js, the server running, and a test token. Put your token in place of `YOUR_TOKEN`:
+
+```bash
+npx @modelcontextprotocol/inspector --web --transport http --server-url http://127.0.0.1:8000/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+1. Open the address it prints (it contains Inspector's own token, which is not yours).
+2. Turn on the switch next to the server. It should say **Connected**.
+3. Open **Tools** and try `search_restaurants`, `get_menu`, `add_to_cart`, `preview_order`, then `place_order`
+   with the `confirmation_id` from the preview.
+
+Without the web page:
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8000/mcp --transport http --header "Authorization: Bearer YOUR_TOKEN" --method tools/list
+```
+
+A 401 means that the token is missing, wrong or expired.
 
 ## Tests
 
 ```bash
-pytest
+pytest               # on a temporary SQLite file
+pytest --postgres    # on TEST_DATABASE_URL, in a temporary schema that is deleted at the end
 ```
+
+The Postgres run takes several minutes when the database is far away. Run it before each deployment:
+some locking mistakes only show up there.
+
+## Start on a server
+
+The host must set `PORT`. The command is also in `Procfile`:
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips="*"
+```
+
+Set `DATABASE_URL`, and `ALLOWED_ORIGINS` once the web app has an address. Use Neon's direct address (without
+`-pooler`), which is the one that was tested. Choose a server in the same region as the database: every call
+makes several queries, one after another. Point the host's health check at `/health`.

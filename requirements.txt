@@ -1,8 +1,13 @@
-fastapi
-uvicorn[standard]
-sqlalchemy>=2.0
-pydantic[email]>=2.0
-bcrypt
-mcp>=2.4,<3
-pytest
-httpx
+# Exact versions, so the server runs what was tested.
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+sqlalchemy==2.1.10
+psycopg[binary]==3.3.10
+pydantic[email]==2.14.4
+bcrypt==5.1.0
+mcp==2.4.0
+python-dotenv==1.2.4
+
+# Only for the tests
+pytest==9.2.0
+httpx2==2.18.1

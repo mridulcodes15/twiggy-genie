@@ -55,7 +55,7 @@ class Restaurant(Base):
     is_open: Mapped[bool]
     price_band: Mapped[int]
 
-    dishes: Mapped[list["Dish"]] = relationship(back_populates="restaurant")
+    dishes: Mapped[list["Dish"]] = relationship(back_populates="restaurant", order_by="Dish.id")
 
 
 class Dish(Base):
@@ -111,7 +111,7 @@ class Order(Base):
     prep_minutes: Mapped[int]  # longest prep time in the order
     eta_minutes: Mapped[int]  # prep + travel, promised at placing time
 
-    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan")
+    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan", order_by="OrderItem.id")
 
 
 class OrderItem(Base):

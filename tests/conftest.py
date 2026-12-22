@@ -1,18 +1,66 @@
+"""Every test run gets its own empty database.
+
+pytest              a temporary SQLite file: fast, and needs no internet
+pytest --postgres   a temporary schema inside TEST_DATABASE_URL, deleted at the end
+"""
 import os
+import secrets
 import tempfile
 
 import pytest
+from dotenv import load_dotenv
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.schema import CreateSchema, DropSchema
 
-# Point the app at a throwaway database BEFORE it is imported.
-os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 
-from fastapi.testclient import TestClient  # noqa: E402
+def pytest_addoption(parser):
+    parser.addoption("--postgres", action="store_true", help="run on TEST_DATABASE_URL instead of SQLite")
 
-from app.main import app  # noqa: E402
+
+def pytest_configure(config):
+    """Runs before any test file is read, so the settings are right when the app is imported."""
+    os.environ["SIMULATOR_SPEED"] = "1"
+    os.environ["ALLOWED_ORIGINS"] = "https://genie.example"
+    if config.getoption("--postgres"):
+        os.environ["DATABASE_URL"] = _make_postgres_schema(config)
+    else:
+        config.test_folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        os.environ["DATABASE_URL"] = f"sqlite:///{config.test_folder.name}/test.db"
+
+    # If the app was imported too early it would still hold the real DATABASE_URL. Never test on that.
+    from app.db import DATABASE_URL
+    if DATABASE_URL != os.environ["DATABASE_URL"]:
+        raise pytest.UsageError("The app is not using the test database. Stopping.")
+
+
+def _make_postgres_schema(config) -> str:
+    load_dotenv()
+    if not os.getenv("TEST_DATABASE_URL"):
+        raise pytest.UsageError("--postgres needs TEST_DATABASE_URL in .env")
+    url = make_url(os.environ["TEST_DATABASE_URL"]).set(drivername="postgresql+psycopg")
+    config.admin_engine = create_engine(url)
+    config.test_schema = "test_" + secrets.token_hex(6)
+    with config.admin_engine.begin() as connection:
+        connection.execute(CreateSchema(config.test_schema))
+    # search_path makes Postgres create and look for every table inside our schema.
+    url = url.update_query_dict({"options": f"-csearch_path={config.test_schema}"})
+    return url.render_as_string(hide_password=False)
+
+
+def pytest_unconfigure(config):
+    """Runs at the end, also when tests failed."""
+    if hasattr(config, "test_schema"):
+        with config.admin_engine.begin() as connection:
+            connection.execute(DropSchema(config.test_schema, cascade=True))
 
 
 @pytest.fixture(scope="session")  # start the app once for the whole run; every test makes its own user
 def client():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
     with TestClient(app) as c:
         yield c
 

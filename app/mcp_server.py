@@ -3,7 +3,6 @@
 There is no shop logic here. Each tool calls the function that the REST route calls, so the
 safety checks are the same. The user always comes from the bearer token, never from an argument.
 """
-import os
 from contextlib import contextmanager
 from typing import Annotated
 
@@ -24,6 +23,7 @@ from .models import User
 from .schemas import (CartResponse, Cuisine, DishId, DishName, MaxEta, MaxPrice, MaxTotal, MenuResponse, MinRating,
                       OrderId, OrderOut, PlaceOrderResponse, PreviewResponse, Quantity, SearchFilters,
                       SearchResponse, VegOnly)
+from .settings import ALLOWED_ORIGINS
 
 INSTRUCTIONS = """\
 Order food in India for the signed-in user. Their diet, allergens, city and address come from their
@@ -135,8 +135,7 @@ def cancel_order(order_id: OrderId) -> OrderOut:
 
 
 # Browsers send an Origin header; other programs do not. Only pages from these addresses may call us.
-_origins = ["http://localhost:*", "http://127.0.0.1:*"]
-_origins += [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+_origins = ["http://localhost:*", "http://127.0.0.1:*", *ALLOWED_ORIGINS]
 
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",

@@ -31,6 +31,7 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
     query = (
         select(Restaurant)
         .where(Restaurant.city == city, Restaurant.is_open)
+        .order_by(Restaurant.id)  # Postgres promises no order unless asked, and equal ratings keep this one
         .options(selectinload(Restaurant.dishes))  # fetch all dishes in one query, not one per restaurant
     )
     if filters.cuisine:

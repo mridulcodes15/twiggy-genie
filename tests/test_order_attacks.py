@@ -1,15 +1,15 @@
 """Ways an order could go through when it must not. D0001 costs Rs 343."""
 import json
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from threading import Barrier
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from app.cart import add_to_cart, view_cart
+from app.cart import add_to_cart, lock_user, view_cart
 from app.db import SessionLocal
-from app.models import Dish, Order, Restaurant, User
+from app.models import CartItem, Dish, Order, Restaurant, User
 from app.orders import place_order
 from app.seed import DATA_DIR
 
@@ -184,6 +184,47 @@ def test_simultaneous_adds_are_all_counted(client, login):
     with SessionLocal() as db:
         items = view_cart(db, db.get(User, user_id)).items
     assert [(i.dish_id, i.quantity) for i in items] == [("D0001", 5)]
+
+
+def test_a_diet_change_during_place_order_is_noticed(client, login, shop):
+    """The request has already loaded the profile when the diet changes. It must look again."""
+    me = login("nonveg")
+    user_id = my_id(client, me)
+    shop.add(me, "D0002")  # chicken
+    confirmation = shop.preview_id(me)
+    with SessionLocal() as db:
+        user = db.get(User, user_id)  # as current_user() does at the start of every request
+        client.put("/api/me", headers=me, json={"diet": "veg", "city": "Bengaluru"})
+        with pytest.raises(HTTPException) as refusal:
+            place_order(db, user, confirmation)
+    assert "Chettinad Chicken" in refusal.value.detail
+    assert count_orders(user_id) == 0
+
+
+def test_place_order_waits_for_an_unfinished_cart_change(client, login, shop):
+    """On Postgres this fails without lock_user(): the order goes through and the new dish is lost."""
+    me = login()
+    user_id = my_id(client, me)
+    shop.add(me)
+    confirmation = shop.preview_id(me)
+
+    def place():
+        with SessionLocal() as db:
+            return place_order(db, db.get(User, user_id), confirmation)
+
+    with SessionLocal() as adding, ThreadPoolExecutor(1) as pool:
+        lock_user(adding, adding.get(User, user_id))  # the first half of add_to_cart
+        adding.add(CartItem(user_id=user_id, dish_id="D0005", quantity=1))
+        adding.flush()
+        placing = pool.submit(place)
+        wait([placing], timeout=4)  # enough for an unlocked order to finish, even over the internet
+        finished_early = placing.done()
+        adding.commit()  # the second half
+        with pytest.raises(HTTPException) as refusal:
+            placing.result()
+    assert not finished_early
+    assert "changed" in refusal.value.detail
+    assert count_orders(user_id) == 0
 
 
 # ---------- Instructions hidden in descriptions ----------

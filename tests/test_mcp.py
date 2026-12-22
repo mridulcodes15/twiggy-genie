@@ -25,7 +25,7 @@ def server(tmp_path_factory):
     with open(folder / "server.log", "w") as log:
         process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
-            env={**os.environ, "DATABASE_URL": f"sqlite:///{(folder / 'mcp.db').as_posix()}"},
+            env=os.environ,  # DATABASE_URL points at the test database: see conftest.py
             stdout=log, stderr=log)
         try:
             for _ in range(120):

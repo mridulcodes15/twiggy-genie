@@ -3,22 +3,18 @@
 Nothing runs in the background. The status is worked out from the time that has passed, every
 time somebody asks, so a server restart loses nothing and two servers always agree.
 """
-import os
-
 from .models import Order
 from .schemas import OrderStatus
+from .settings import SIMULATOR_SPEED
 
 ACCEPTED_AFTER_MINUTES = 1
 PREPARING_AFTER_MINUTES = 2
-
-# For demos: SIMULATOR_SPEED=60 makes one real second count as one minute.
-SPEED = float(os.getenv("SIMULATOR_SPEED", "1"))
 
 CAN_CANCEL = ("PLACED", "ACCEPTED")  # once cooking starts it is too late
 
 
 def minutes_passed(order: Order, now: int) -> float:
-    return (now - order.placed_at) * SPEED / 60
+    return (now - order.placed_at) * SIMULATOR_SPEED / 60
 
 
 def order_status(order: Order, now: int) -> OrderStatus:
