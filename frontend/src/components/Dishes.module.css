@@ -1,0 +1,148 @@
+.place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-bottom: 12px;
+  color: var(--ink-soft);
+}
+
+.place h3 {
+  color: var(--ink);
+  font-size: 25px;
+}
+
+.grid {
+  display: grid;
+  gap: 12px;
+}
+
+.grid > li {
+  display: grid;
+}
+
+/* On a phone the picture is on the left, so three dishes fit on the screen. */
+.card,
+.blocked {
+  display: grid;
+  grid-template-columns: 116px 1fr;
+  overflow: hidden;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.blocked {
+  background: #f6eddb;
+  box-shadow: none;
+}
+
+.blocked .art {
+  filter: grayscale(0.85);
+  opacity: 0.6;
+}
+
+.art {
+  min-height: 116px;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+}
+
+.info h4 {
+  font: 700 20px/1.15 var(--display);
+}
+
+.info small {
+  color: var(--ink-soft);
+  font: 500 15px var(--body);
+}
+
+.facts {
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.facts > span::before {
+  content: "· ";
+}
+
+.buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: auto;
+}
+
+.buy strong {
+  font: 750 25px/1 var(--display);
+}
+
+.add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 16px 0 11px;
+  border-radius: 15px;
+  background: var(--marigold);
+  font: 650 17px/1 var(--display);
+  white-space: nowrap;
+  transition: transform 0.1s;
+}
+
+.add:active {
+  transform: scale(0.94);
+}
+
+.reason {
+  color: var(--stop);
+  font-weight: 650;
+  text-align: right;
+  line-height: 1.2;
+}
+
+/* Skeletons */
+.bone {
+  border-radius: 10px;
+  background: var(--sand);
+  animation: breathe 1.2s ease-in-out infinite alternate;
+}
+
+.boneTitle {
+  width: 210px;
+  height: 27px;
+  margin-bottom: 12px;
+}
+
+.art.bone {
+  border-radius: 0;
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (min-width: 640px) {
+  .grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  .card,
+  .blocked {
+    grid-template: auto 1fr / 1fr;
+  }
+
+  .art {
+    height: 128px;
+  }
+}

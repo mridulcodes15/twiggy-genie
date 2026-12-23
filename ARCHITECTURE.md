@@ -32,6 +32,8 @@ is written once and holds for both (30).
 | `app/eta.py` | Delivery time |
 | `app/catalogue.py` | Search and menus |
 | `app/cart.py` | Cart, and the per-user lock |
+| `app/location.py` | The user's optional location |
+| `app/demo.py`, `app/limits.py` | Demo sessions, their cleanup, and the limit per IP address |
 | `app/orders.py` | Preview, place, track, cancel |
 | `app/simulator.py`, `app/clock.py` | Order status from the time that has passed |
 | `app/mcp_server.py` | The eight MCP tools |
@@ -74,7 +76,7 @@ sequenceDiagram
 
 1. Lock the user, and load the profile again (21).
 2. Claim the confirmation id with one UPDATE (20).
-3. Compare the cart, prices and address with what was previewed (19).
+3. Compare the cart, prices, address and location with what was previewed (19).
 4. Check every dish, the restaurant and the city again.
 5. Save the order, empty the cart, and void the user's other ids (22).
 
@@ -101,7 +103,7 @@ If any step refuses, all of it is undone (23).
 ## Known limits
 
 - The server cannot see whether a person really said yes. The web app must enforce that (24).
-- Delivery time starts at the city centre, not at the user's address (11).
+- Without a shared location, delivery time starts at the city centre (11, 66).
 - A misspelled dish name finds nothing (8).
 - Tables are created at startup, but never changed. A later change to a table needs a migration tool or a new database.
-- There is no limit on how many requests or test tokens one person can make.
+- Only demo sessions are limited per IP address (60). Test tokens and other requests are not.

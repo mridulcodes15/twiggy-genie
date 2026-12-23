@@ -1,0 +1,31 @@
+/* Phone first: top bar, chat, cart bar, one above the other. */
+.app {
+  display: grid;
+  grid-template: "note" auto "top" auto "chat" minmax(0, 1fr) "bottom" auto / minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.chat {
+  grid-area: chat;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cart {
+  display: none;
+}
+
+/* From here on there is room for the cart next to the chat. */
+@media (min-width: 900px) {
+  .app {
+    grid-template: "note note" auto "top top" auto "chat cart" minmax(0, 1fr) / minmax(0, 1fr) clamp(340px, 30vw, 420px);
+  }
+
+  .cart {
+    grid-area: cart;
+    display: block;
+    min-height: 0;
+    padding: 8px 28px 24px 0;
+  }
+}

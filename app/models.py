@@ -13,6 +13,7 @@ AllergenTag = Literal["dairy", "egg", "gluten", "peanut", "shellfish", "soy", "t
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("(latitude IS NULL) = (longitude IS NULL)"),)  # both or neither
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # Empty for test users made by /api/eval/token: they never log in with a password.
@@ -24,6 +25,21 @@ class User(Base):
     city: Mapped[str] = mapped_column(String(80))
     address: Mapped[str] = mapped_column(String(300), default="")
     budget: Mapped[int] = mapped_column(default=500)
+
+    # Where the user is, only if they tapped "Use my location". Rounded to about 100 m. See location.py.
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+
+    # When this demo user was made, in seconds since 1970. Empty for everybody who is not a demo user.
+    demo_since: Mapped[int | None] = mapped_column(index=True)
+
+    @property
+    def location(self) -> tuple[float, float] | None:
+        return None if self.latitude is None else (self.latitude, self.longitude)
+
+    @property
+    def is_demo(self) -> bool:
+        return self.demo_since is not None
 
     tokens: Mapped[list["ApiToken"]] = relationship(cascade="all, delete-orphan")
 
@@ -137,7 +153,7 @@ class Confirmation(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # random, from secrets.token_urlsafe
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     purpose: Mapped[str] = mapped_column(String(20))
-    # A hash of what the user saw: dishes, quantities, prices and address. If any of it changes, the id stops working.
+    # A hash of what the user saw: dishes, quantities, prices, address and location. If any of it changes, the id stops working.
     cart_fingerprint: Mapped[str] = mapped_column(String(64))
     total: Mapped[int]
     expires_at: Mapped[int]  # seconds since 1970 (UTC)

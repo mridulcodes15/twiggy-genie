@@ -49,7 +49,7 @@ Considered: comparing the hours with the real clock.
 
 ## Delivery time
 
-**11. Time = cooking + distance from the city centre x 1.3 at 20 km/h.**
+**11. Time = cooking + distance from the city centre x 1.3 at 20 km/h.** (Since 66: from the user, if they shared a location.)
 Why: users have a city but no coordinates, and the dataset gives no speed. These are our own estimates.
 Considered: looking addresses up on a map service (needs a key and a network call, and test users have no address).
 
@@ -201,10 +201,149 @@ Why: the server then runs what was tested.
 Considered: leaving versions open (a new release could break the live link).
 
 **43. The start command trusts the host's proxy headers.**
-Why: otherwise a call to `/mcp/` would be redirected to `http://` instead of `https://`. We never use the caller's
-IP address, so a faked header gains nothing.
+Why: otherwise a call to `/mcp/` would be redirected to `http://` instead of `https://`. The demo
+limit does use the caller's IP address, but reads it in its own way that cannot be faked (see 60).
 Considered: the default, which trusts only the same machine.
 
 **44. Search results and lists have a fixed order.**
 Why: Postgres gives rows in any order unless asked, so equal ratings could swap places between two searches.
 Considered: relying on the order seen in SQLite.
+
+## Web app
+
+**45. One page, one hook.** The app is a single Next.js page. All state and actions are in `useGenie.ts`; components only show it.
+Why: one place to read and explain, and one place to connect to the backend later.
+Considered: Redux or Zustand (another library to explain for one screen), a page per screen (the chat would lose its state).
+
+**46. Plain CSS files instead of a UI library.** Each component has its own CSS module; colours are variables in `globals.css`.
+Why: nothing hidden, and the app does not look like a template.
+Considered: Tailwind (long class lists are hard to read aloud in an interview), shadcn (recognisable look).
+
+**47. Colours: marigold and brinjal on cream.** Marigold `#F7A81B` is only for things to press and what is happening now. Brinjal `#5A1E48` is the supporting colour. Green, brown and red are kept for food safety.
+Why: safety marks must never compete with decoration. Text on marigold is dark ink, because white on it is hard to read.
+Considered: red or orange as the accent (common in food apps, and red must mean "not safe" here).
+
+**48. Fonts: Baloo 2 for headings and prices, Anek Latin for text.** Installed with Fontsource.
+Why: both come from an Indian type foundry, both have a proper ₹ sign, and Baloo is round and friendly.
+Considered: Fraunces and Bricolage Grotesque (seen in many AI-made sites).
+
+**49. A restaurant order desk, not chat bubbles.** Your message is a slip from an order pad, Genie's reply is plain text, the order is a paper ticket and the cart is a torn bill.
+Why: people already know these objects, so they need no explanation.
+Considered: two-sided chat bubbles with avatars (looks like a chatbot).
+
+**50. Drawn plates by cuisine.** `Art.tsx` draws each dish from a few simple kinds of plate, on a pattern and colour for its cuisine.
+Why: the dataset has no photos and downloads were ruled out.
+Considered: emoji (look different on every phone), only patterns (dishes could not be told apart). Limit: only the dishes in the mock have a drawing, so the full dataset needs a default plate.
+
+**51. Only a plain "yes" orders food.** "Yes, but make it two" or "ok show me dosa" does not. "Ok" and "sure" are not accepted either.
+Why: ordering by mistake is worse than asking again.
+Considered: accepting anything that starts with "yes" (my first version; it would have ordered).
+
+**52. The second question above ₹2,000 looks different and dies when the cart changes.** Dark card, large amount, the amount is on the button. Changing the cart, address or budget cancels it.
+Why: nobody should press it out of habit, and a yes counts only for what was shown. The server follows the same rule.
+Considered: a checkbox or a pop-up window (people click those away).
+
+**53. The safe alternative is the dish with the fewest allergens, then the best rating.**
+Why: sorting by rating alone offered a dish with tree nuts to somebody with a peanut allergy. It was allowed, but a careless suggestion.
+Considered: rating only.
+
+**54. Blocked dishes stay visible in a menu, greyed out, with the reason.** They come last and have no Add button.
+Why: a missing dish raises questions, a reason answers them.
+Considered: hiding them.
+
+**55. Unknown allergens block every dish.** If somebody adds "sesame", the form says that menus do not list it, and no dish can be added.
+Why: same rule as the server. We cannot promise what we cannot check.
+Considered: a warning only.
+
+**56. On a phone the cart is a bar that opens as a bottom sheet.** The order status sits next to it.
+Why: both are one tap away and the chat keeps the whole width.
+Considered: tabs (they hide the chat while you look at the cart).
+
+**57. Reduced motion turns movement off completely.** No flying dish, no pulse, no word-by-word text.
+Why: that is what the setting asks for.
+Considered: only shorter animations.
+
+**58. The demo timeline moves every 4 seconds.** The minutes shown follow the real rules in `app/simulator.py`.
+Why: the whole journey can be shown in about 16 seconds.
+Considered: real time (nobody waits 27 minutes for a demo).
+
+**59. Nine different plates on the login screen, and none is symmetrical.** Each has its own dish, pattern and colour.
+Why: symmetry made accidents. Two bowls and a row of idlis became a face, a dosa between two bowls a percent sign,
+puris around a bowl a flower. Food now lies to one side, and toppings are crumbs and strips.
+Considered: only removing the two curved marks on the bread (the other tiles had the same problem).
+
+## Demo
+
+**60. The demo limit is 20 sessions per hour for each IP address, counted in memory.** The address is read from the
+END of `X-Forwarded-For`, because a caller can write anything at the front. `PROXY_COUNT` says how many proxies the
+host has (1 unless set).
+Why: 20 is enough for an office that shares one address. In memory means that IP addresses are never stored.
+Considered: a table in the database (stores personal data, one more write per call). Limits: a restart resets the count,
+and with several servers each one counts for itself.
+
+**61. A demo user is an ordinary user with `demo_since` filled in.** No shop code looks at it.
+Why: one column says both "this is a demo" and how old it is, and the demo cannot drift away from the real app.
+Considered: a separate table or a fake shop for demos.
+
+**62. Old demo users are deleted when a new demo starts.** Only rows with `demo_since` older than 24 hours are chosen.
+It is empty for everybody else, so real users and test users can never be chosen.
+Why: no background job to run or to forget.
+Considered: a scheduled job; deleting by "has no email" (that would delete the graders' test users).
+
+**63. The demo has its own route, and `/api/eval/token` is unchanged.** Demo tokens last 24 hours, the others 90 days.
+Why: the graders depend on it.
+Considered: one route with an option.
+
+**64. Demo, log-in and sign-up open the same screen component.** The demo adds the note and the message limit.
+Why: the same code cannot show different features. A browser test compares the screens.
+Considered: a separate demo page.
+
+**65. Rules for the chat endpoint (stage 4, not built yet).**
+1. The LLM key is an environment variable on the server. It is never sent to the browser, never in a `NEXT_PUBLIC_`
+   variable, never in a log or an error message. The browser talks only to our server.
+2. A demo session gets 20 messages in total. The count is stored in the database with the demo user, and is raised in one
+   UPDATE before the LLM is called, so parallel messages cannot slip through.
+3. Each IP address gets 60 messages per hour, for everybody. Use `RateLimit` and `client_ip` from `app/limits.py`.
+4. Check both limits before calling the LLM, so that a refused message costs nothing.
+5. A limit answers with status 429 and a friendly sentence that says what still works and what to do next. The app shows it
+   as an ordinary reply from Genie. The cart, the order and tracking keep working.
+6. If the LLM provider itself refuses or is down, say so kindly. Never show its raw error.
+7. Limits also apply to a typed "yes", but never to the "Yes, place order" button, which needs no LLM.
+Why: a public demo with a paid key invites misuse, and a limit without an explanation looks like a broken app.
+Considered: counting in the browser (anyone can reset it), asking visitors for their own key.
+
+## Location
+
+**66. The location is optional, asked only after a tap, and changes only the delivery time.** Without one, the city centre
+counts as before. The delivery address still comes only from the profile.
+Why: a permission question on page load is refused by most people, and nobody should have to share this to order food.
+Considered: asking at sign-up; using it as the delivery address (it is a point on a map, not a door).
+
+**67. The nearest of our six cities is found by distance alone.** Further than 25 km from its centre means "we don't
+deliver there yet".
+Why: no map service, no key, and nobody else learns where the user is. All restaurants are within 12.1 km of their
+centre, and 25 km still includes Hinjawadi and Navi Mumbai.
+Considered: a geocoding service; no limit (someone in Jaipur would get Delhi).
+
+**68. Coordinates are rounded to 3 decimals, about 100 m, in the browser and again on the server.**
+Why: enough for a delivery time in minutes, and we never hold an exact position.
+Considered: full precision; 2 decimals (1 km, several minutes wrong).
+
+**69. The location has its own route, `PUT` and `DELETE /api/me/location`.**
+Why: the shape that `/api/eval/token` and `PUT /api/me` accept stays the same, and saving a profile cannot erase the
+location by leaving it out. Removing it takes effect at once, without "Save".
+Considered: two more fields in the profile body.
+
+**70. The location is part of the cart fingerprint.** Sharing, moving or removing it after a preview cancels the
+confirmation id.
+Why: the delivery time the user agreed to depends on it.
+Considered: putting the delivery time in the fingerprint (says less clearly what changed).
+
+**71. A new city clears what belonged to the old one.** Choosing another city removes the location. A location in another
+city removes the address, and the app asks for a new one.
+Why: a Mumbai street with a Pune delivery would go to the wrong place.
+Considered: keeping both and hoping that the user notices.
+
+**72. No migration tool for the new columns.** The local database is deleted and made again.
+Why: it holds only the catalogue, which reloads from `data/`, and nothing is deployed yet.
+Considered: Alembic (worth it once real users exist).

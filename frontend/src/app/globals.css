@@ -1,0 +1,158 @@
+/* Design tokens. Every colour in the app comes from here. */
+:root {
+  /* Surfaces */
+  --cream: #fbf4e4; /* page */
+  --paper: #fffdf8; /* cards and bills */
+  --sand: #f0e5cd; /* lines, skeletons */
+
+  /* Ink */
+  --ink: #2b1424;
+  --ink-soft: #6a5162;
+
+  /* Accent: marigold. Only for things you can press, and what is happening now. */
+  --marigold: #f7a81b;
+  --marigold-deep: #c67c00; /* the lower edge of a button */
+  --marigold-soft: #ffe9b8;
+
+  /* Supporting colour: brinjal (aubergine) */
+  --brinjal: #5a1e48;
+  --brinjal-soft: #f3e4ee;
+
+  /* Green, brown and red are kept for food safety. They are never decoration. */
+  --veg: #1a7a39;
+  --egg: #8d5300;
+  --stop: #b3261e;
+  --stop-soft: #fde8e4;
+
+  --round: 22px;
+  --round-small: 14px;
+  --shadow: 0 1px 2px rgb(90 30 72 / 6%), 0 10px 28px -12px rgb(90 30 72 / 22%);
+
+  --display: "Baloo 2 Variable", system-ui, sans-serif;
+  --body: "Anek Latin Variable", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--cream);
+  color: var(--ink);
+  font: 450 17px/1.45 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* One focus ring for everything, seen only when using the keyboard. */
+:focus-visible {
+  outline: 3px solid var(--brinjal);
+  outline-offset: 2px;
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 22px;
+  border-radius: 16px;
+  font: 650 18px/1.2 var(--display);
+}
+
+/* The main action: a key that really goes down when pressed. */
+.primary {
+  background: var(--marigold);
+  color: var(--ink);
+  box-shadow: 0 4px 0 var(--marigold-deep);
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s;
+}
+
+.primary:hover:not(:disabled) {
+  background: #ffb42f;
+}
+
+.primary:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 var(--marigold-deep);
+}
+
+.primary:disabled {
+  background: var(--sand);
+  box-shadow: none;
+  color: var(--ink-soft);
+}
+
+.quiet {
+  background: var(--brinjal-soft);
+  color: var(--brinjal);
+}
+
+.quiet:hover {
+  background: #ead3e2;
+}
+
+/* Text that only screen readers get. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.numbers {
+  font-variant-numeric: tabular-nums; /* all digits equally wide, so counting numbers do not wobble */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

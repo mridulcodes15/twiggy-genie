@@ -31,6 +31,18 @@ class Profile(BaseModel):
         return value
 
 
+class Location(BaseModel):
+    # allow_inf_nan=False: "not a number" would otherwise slip past both range checks.
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+    @field_validator("latitude", "longitude")
+    @classmethod
+    def round_to_100_m(cls, value: float) -> float:
+        """Close enough for a delivery time, and we do not keep somebody's exact position."""
+        return round(value, 3)
+
+
 class Credentials(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
@@ -56,6 +68,20 @@ class ProfileResponse(Profile):
 
     id: int
     email: str | None
+    latitude: float | None
+    longitude: float | None
+    is_demo: bool
+
+
+PresetId = Literal["veg-mumbai", "jain-pune", "nonveg-hyderabad"]
+
+
+class DemoRequest(BaseModel):
+    preset: PresetId
+
+
+class DemoSession(TokenResponse):
+    expires_at: datetime
 
 
 # ---------- Restaurants and menus ----------

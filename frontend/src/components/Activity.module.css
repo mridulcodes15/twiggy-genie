@@ -1,0 +1,97 @@
+.activity {
+  color: var(--ink-soft);
+  font-size: 16px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-weight: 650;
+}
+
+.toggle span {
+  display: grid;
+  transition: rotate 0.2s;
+}
+
+.up {
+  rotate: 180deg;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 44px;
+}
+
+/* The thread that ties the steps together. */
+.step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 36px;
+  bottom: -10px;
+  left: 11px;
+  border-left: 2px dashed #dcc9a8;
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.dot span {
+  display: grid;
+}
+
+.running {
+  border: 3px solid var(--marigold-soft);
+  border-top-color: var(--marigold-deep);
+  animation: turn 0.8s linear infinite;
+}
+
+.done {
+  background: var(--brinjal);
+  color: var(--cream);
+}
+
+.refused {
+  background: var(--stop);
+  color: white;
+}
+
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.more {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 15px;
+  text-decoration: underline;
+  text-decoration-color: #cbb79a;
+  text-underline-offset: 3px;
+}
+
+.raw {
+  grid-column: 2 / -1;
+  max-height: 200px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--round-small);
+  background: #f5ebd5;
+  color: var(--ink);
+  font: 13px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

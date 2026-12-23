@@ -1,6 +1,6 @@
 """Delivery time = prep time + travel time.
 
-The dataset gives restaurants a lat/lng but users only a city, so we measure from the city centre.
+Travel is measured from the user's location if they shared one, and from the city centre if not.
 The numbers here are our own estimates; the dataset does not define them.
 """
 import math
@@ -19,6 +19,8 @@ CITY_CENTRES = {  # (lat, lng)
     "Pune": (18.5204, 73.8567),
     "Chennai": (13.0827, 80.2707),
 }
+
+MAX_CITY_DISTANCE_KM = 25  # further from the centre than this counts as outside the city
 
 CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "new delhi": "Delhi", "madras": "Chennai",
                 "poona": "Pune"}
@@ -39,9 +41,19 @@ def distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
-def travel_minutes(restaurant: Restaurant, user_city: str) -> int | None:
+def nearest_city(lat: float, lng: float) -> str | None:
+    """The closest city we deliver in, or None if even that one is too far away."""
+    def distance_to(city: str) -> float:
+        return distance_km(lat, lng, *CITY_CENTRES[city])
+
+    closest = min(CITY_CENTRES, key=distance_to)
+    return closest if distance_to(closest) <= MAX_CITY_DISTANCE_KM else None
+
+
+def travel_minutes(restaurant: Restaurant, user_city: str, location: tuple[float, float] | None = None) -> int | None:
     """None if the restaurant is not in the user's city, because it cannot deliver to them."""
     if find_city(user_city) != restaurant.city:
         return None
-    km = distance_km(restaurant.lat, restaurant.lng, *CITY_CENTRES[restaurant.city]) * ROAD_FACTOR
+    start = location or CITY_CENTRES[restaurant.city]
+    km = distance_km(restaurant.lat, restaurant.lng, *start) * ROAD_FACTOR
     return math.ceil(km / SPEED_KMPH * 60)

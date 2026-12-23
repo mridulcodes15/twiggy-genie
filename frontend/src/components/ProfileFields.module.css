@@ -1,0 +1,177 @@
+.fields {
+  display: grid;
+  gap: 28px;
+}
+
+.fields fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fields legend,
+.budget label {
+  margin-bottom: 12px;
+  padding: 0;
+  font: 700 21px/1.2 var(--display);
+}
+
+/* The real radio button or checkbox lies invisible over its label, so taps and keys still reach it. */
+.diet,
+.allergen,
+.city {
+  position: relative;
+  cursor: pointer;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--sand);
+}
+
+.diet input,
+.allergen input,
+.city input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.diet:has(:focus-visible),
+.allergen:has(:focus-visible),
+.city:has(:focus-visible) {
+  outline: 3px solid var(--brinjal);
+  outline-offset: 2px;
+}
+
+.diets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.diet {
+  display: grid;
+  align-content: start;
+  padding: 13px 16px;
+  border-radius: 18px;
+}
+
+.diet strong {
+  font: 700 19px/1.25 var(--display);
+}
+
+.diet span {
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.diet:has(:checked) {
+  background: var(--marigold-soft);
+  box-shadow: inset 0 0 0 2.5px var(--marigold-deep);
+}
+
+.diet:has(:checked) span {
+  color: var(--ink);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.location {
+  margin-bottom: 14px;
+}
+
+.allergen,
+.city {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 0 17px;
+  border-radius: 23px;
+  font-weight: 600;
+}
+
+.allergen:has(:checked) {
+  background: var(--stop);
+  box-shadow: none;
+  color: white;
+}
+
+.city:has(:checked) {
+  background: var(--brinjal);
+  box-shadow: none;
+  color: var(--cream);
+}
+
+.other {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.other input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  border: 2px solid var(--sand);
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.careful {
+  margin-top: 10px;
+  padding: 11px 14px;
+  border-radius: var(--round-small);
+  background: var(--stop-soft);
+  color: var(--stop);
+  font-weight: 600;
+}
+
+.budget {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+
+.budget output {
+  font: 800 28px/1 var(--display);
+}
+
+.budget input {
+  grid-column: 1 / -1;
+  height: 44px;
+  margin: 0;
+  appearance: none;
+  background: linear-gradient(var(--brinjal) 0 0) left / var(--filled) 8px no-repeat,
+    linear-gradient(var(--sand) 0 0) center / 100% 8px no-repeat;
+  cursor: pointer;
+}
+
+.budget input::-webkit-slider-thumb {
+  width: 32px;
+  height: 32px;
+  appearance: none;
+  border: 5px solid var(--brinjal);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.budget input::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 5px solid var(--brinjal);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.budget p {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+}

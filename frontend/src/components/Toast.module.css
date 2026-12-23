@@ -1,0 +1,36 @@
+.place {
+  position: fixed;
+  z-index: 10;
+  inset: auto 0 150px; /* above the box and the cart bar */
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 4px 8px 4px 20px;
+  border-radius: 18px;
+  background: var(--ink);
+  color: var(--cream);
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+.toast button {
+  min-width: 64px;
+  min-height: 44px;
+  color: var(--marigold);
+  font: 700 18px/1 var(--display);
+}
+
+.toast :focus-visible {
+  outline-color: var(--marigold);
+}
+
+/* While the cart sheet is open it moves to the top, so it never covers the cart. */
+dialog .place {
+  inset: 14px 0 auto;
+}

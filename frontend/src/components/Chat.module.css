@@ -1,0 +1,44 @@
+.scroller {
+  position: relative; /* so that offsetTop of a row counts from here */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 18px 16px 28px;
+}
+
+.mine {
+  align-self: flex-end;
+  max-width: 85%;
+  margin-top: 14px;
+}
+
+/* What the user asked for looks like a slip torn off an order pad. */
+.slip {
+  position: relative;
+  padding: 12px 20px 11px 30px;
+  background:
+    radial-gradient(circle at 0 9px, var(--cream) 4px, transparent 4.5px) 0 0 / 12px 18px repeat-y,
+    var(--marigold-soft);
+  border-radius: 4px 18px 18px 4px;
+  font: 600 21px/1.25 var(--display);
+}
+
+@media (min-width: 900px) {
+  .scroller {
+    /* Rows fade out at both ends instead of being cut off. Desktop only: it is slow to draw on a phone. */
+    mask: linear-gradient(#0000, #000 18px calc(100% - 18px), #0000);
+  }
+
+  .list {
+    padding: 22px 28px 36px;
+  }
+}

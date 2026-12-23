@@ -1,0 +1,161 @@
+.note {
+  grid-area: note;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 10px;
+  padding: 0 16px;
+  background: var(--marigold-soft);
+  font-size: 15px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.note button {
+  min-height: 44px;
+  color: var(--brinjal);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
+.top h1 {
+  display: flex;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 800 30px/1 var(--display);
+  color: var(--brinjal);
+  letter-spacing: -0.03em;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 14px;
+}
+
+.place svg {
+  flex: none;
+  color: var(--brinjal);
+}
+
+.city {
+  font-weight: 700;
+}
+
+.address {
+  display: none;
+  overflow: hidden;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order {
+  display: none;
+}
+
+.profile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--brinjal);
+  color: var(--cream);
+}
+
+.bottom {
+  grid-area: bottom;
+  display: flex;
+  gap: 8px;
+  padding: 0 12px max(12px, env(safe-area-inset-bottom));
+}
+
+.cartFull,
+.cartEmpty,
+.track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 17px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.cartFull {
+  flex: 1;
+  background: var(--brinjal);
+  color: var(--cream);
+}
+
+.cartFull strong {
+  margin-left: auto;
+  font: 750 22px/1 var(--display);
+}
+
+.cartEmpty {
+  flex: 1;
+  background: var(--sand);
+  color: var(--ink-soft);
+}
+
+.track {
+  background: var(--marigold-soft);
+}
+
+@media (max-width: 500px) {
+  .note {
+    padding-top: 10px; /* the link is on a second line here */
+  }
+}
+
+@media (min-width: 900px) {
+  .top {
+    padding: 16px 28px 10px;
+  }
+
+  .address {
+    display: block;
+  }
+
+  .place {
+    margin: 0 auto 0 14px;
+  }
+
+  .order {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 0 18px;
+    border-radius: 23px;
+    background: var(--marigold-soft);
+    font-weight: 650;
+  }
+
+  .bottom {
+    display: none;
+  }
+}

@@ -41,7 +41,7 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
 
     results = []
     for restaurant in db.scalars(query):
-        travel = travel_minutes(restaurant, city)
+        travel = travel_minutes(restaurant, city, user.location)
         matches = [d for d in restaurant.dishes if _dish_matches(d, user, filters, travel)]
         if matches:
             results.append(SearchResult(
@@ -95,7 +95,7 @@ def get_menu(db: Session, user: User, restaurant_id: str) -> MenuResponse:
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
         raise HTTPException(404, "No restaurant with that id")
-    travel = travel_minutes(restaurant, user.city)
+    travel = travel_minutes(restaurant, user.city, user.location)
     dishes = [_menu_dish(d, user, travel) for d in sorted(restaurant.dishes, key=lambda d: d.id)]
     return MenuResponse(restaurant=RestaurantOut.model_validate(restaurant), dishes=dishes)
 

@@ -28,5 +28,8 @@ DATABASE_URL = database_url(os.getenv("DATABASE_URL") or "sqlite:///./twiggy.db"
 # Web apps on other domains that may call us. Pages on localhost always may.
 ALLOWED_ORIGINS = split_list(os.getenv("ALLOWED_ORIGINS") or "")
 
+# How many proxies stand between the internet and this app. Needed to read a caller's real address: see limits.py.
+PROXY_COUNT = int(os.getenv("PROXY_COUNT") or "1")
+
 # 1 = real time. 60 = one real second counts as one minute, for demos.
 SIMULATOR_SPEED = float(os.getenv("SIMULATOR_SPEED") or "1")

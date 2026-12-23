@@ -1,0 +1,43 @@
+.panel {
+  padding: 24px 24px 0;
+}
+
+.panel h2 {
+  margin: 0 56px 22px 0;
+  font-size: 32px;
+  font-weight: 800;
+  color: var(--brinjal);
+}
+
+.address {
+  margin-top: 28px;
+}
+
+.address label {
+  display: block;
+  margin-bottom: 10px;
+  font: 700 21px/1.2 var(--display);
+}
+
+.address input {
+  width: 100%;
+  height: 54px;
+  padding: 0 16px;
+  border: 2px solid var(--sand);
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.panel footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 12px;
+  margin: 24px -24px 0;
+  padding: 14px 24px max(20px, env(safe-area-inset-bottom));
+  background: linear-gradient(#0000, var(--cream) 18px);
+}
+
+.panel footer > :first-child {
+  flex: 1;
+}

@@ -32,10 +32,24 @@ Settings are environment variables. For local use, copy `.env.example` to `.env`
 | `DATABASE_URL` | Postgres address, `postgres://` or `postgresql://` | a local SQLite file, `twiggy.db` |
 | `TEST_DATABASE_URL` | a separate Postgres for `pytest --postgres` | those tests cannot run |
 | `ALLOWED_ORIGINS` | web apps on other domains that may call us, separated by commas | only pages on localhost |
+| `PROXY_COUNT` | how many proxies the host puts in front of the app, for the demo limit | 1 |
 | `SIMULATOR_SPEED` | how fast orders move; 60 means one second counts as a minute | 1, real time |
 
 If `.env` holds your real `DATABASE_URL`, the local server uses that real database.
 Leave it empty while developing.
+
+**After an update:** if the server log says `no such column` or `has no column named`, the tables have changed. Stop it, delete `twiggy.db` and start
+again. The file is made anew, and local accounts in it are lost.
+
+## Demo sessions
+
+`POST /api/demo/session` with `{"preset": "veg-mumbai"}` (or `jain-pune`, `nonveg-hyderabad`) creates a demo user and
+returns a token for 24 hours. At most 20 per hour from one IP address. Older demo users are deleted whenever a new one starts.
+
+## Location
+
+`PUT /api/me/location` with `{"latitude": 18.52, "longitude": 73.86}` picks the nearest city and makes delivery times more
+exact. `DELETE /api/me/location` removes it. Both are optional.
 
 ## Get a test token
 
@@ -107,3 +121,5 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips="*"
 Set `DATABASE_URL`, and `ALLOWED_ORIGINS` once the web app has an address. Use Neon's direct address (without
 `-pooler`), which is the one that was tested. Choose a server in the same region as the database: every call
 makes several queries, one after another. Point the host's health check at `/health`.
+
+Check `PROXY_COUNT` for your host. Too low, and all visitors share one demo limit. Too high, and the limit can be avoided.

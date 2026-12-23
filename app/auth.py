@@ -1,13 +1,13 @@
 """Passwords and bearer tokens. The MCP server will reuse user_from_token()."""
 import hashlib
 import secrets
-import time
 
 import bcrypt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from . import clock
 from .db import get_db
 from .models import ApiToken, User
 
@@ -32,13 +32,13 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_token(db: Session, user: User) -> str:
+def create_token(db: Session, user: User, lifetime_seconds: int = TOKEN_LIFETIME_SECONDS) -> str:
     """Make a random token, save its hash, and return the token itself (shown only once)."""
     token = secrets.token_urlsafe(32)
     db.add(ApiToken(
         token_hash=_hash_token(token),
         user_id=user.id,
-        expires_at=int(time.time()) + TOKEN_LIFETIME_SECONDS,
+        expires_at=clock.now() + lifetime_seconds,
     ))
     db.commit()
     return token
@@ -46,7 +46,7 @@ def create_token(db: Session, user: User) -> str:
 
 def user_from_token(db: Session, token: str) -> User | None:
     row = db.get(ApiToken, _hash_token(token))
-    if row is None or row.expires_at < time.time():
+    if row is None or row.expires_at <= clock.now():
         return None
     return db.get(User, row.user_id)
 

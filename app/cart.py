@@ -57,7 +57,7 @@ def view_cart(db: Session, user: User) -> CartResponse:
         return CartResponse(restaurant=None, items=[], total=0, eta_minutes=None, problems=[])
 
     restaurant = items[0].dish.restaurant
-    travel = travel_minutes(restaurant, user.city)
+    travel = travel_minutes(restaurant, user.city, user.location)
 
     # Check again on every view: the profile may have changed since the dish was added.
     problems = []

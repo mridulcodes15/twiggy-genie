@@ -1,0 +1,85 @@
+.refusal {
+  display: grid;
+  gap: 16px;
+}
+
+.refused {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 16px;
+  align-items: center;
+  max-width: 520px;
+  padding: 12px;
+  border-radius: var(--round);
+  background: var(--stop-soft);
+}
+
+.refused h3 {
+  color: var(--stop);
+  font-size: 24px;
+}
+
+.refused p {
+  margin: 3px 0 9px;
+}
+
+.art {
+  position: relative;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.art > svg {
+  filter: grayscale(0.7);
+  opacity: 0.75;
+}
+
+.cross {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: grid;
+}
+
+.cross svg {
+  padding: 6px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--stop);
+  color: white;
+}
+
+.instead {
+  margin-bottom: 10px;
+  font-size: 20px;
+}
+
+.alternative {
+  max-width: 340px;
+}
+
+.notice {
+  max-width: 520px;
+  padding: 20px;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.notice h3 {
+  margin-bottom: 6px;
+  font-size: 24px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0 4px;
+}
+
+.buttons > * {
+  flex: 1 1 auto;
+}
