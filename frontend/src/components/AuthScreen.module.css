@@ -58,6 +58,11 @@
   border-top: 2px dashed #dfcfae;
 }
 
+.error {
+  color: var(--stop);
+  font-weight: 600;
+}
+
 .field label {
   display: block;
   margin-bottom: 7px;

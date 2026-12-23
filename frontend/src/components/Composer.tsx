@@ -1,14 +1,14 @@
 "use client";
 /** The box at the bottom of the chat, with the user's food rules always in sight above it. */
 import { useState } from "react";
-import { allergenLabel, DIETS } from "@/lib/safety";
+import { allergenLabel, DIETS } from "@/lib/labels";
 import type { Genie } from "@/lib/useGenie";
 import { Icon } from "./Icons";
 import styles from "./Composer.module.css";
 
 export function Composer({ genie, onEditFood }: { genie: Genie; onEditFood: () => void }) {
   const [text, setText] = useState("");
-  const { profile, busy } = genie;
+  const { user, busy } = genie;
 
   function submit(event: React.FormEvent) {
     event.preventDefault(); // Enter in the box ends up here too
@@ -21,8 +21,8 @@ export function Composer({ genie, onEditFood }: { genie: Genie; onEditFood: () =
     <div className={styles.area}>
       <button className={styles.rules} onClick={onEditFood}>
         <span className="sr-only">Your food rules: </span>
-        <span className={styles.diet}>{DIETS.find((diet) => diet.value === profile.diet)?.label}</span>
-        {profile.allergens.map((tag) => (
+        <span className={styles.diet}>{DIETS.find((diet) => diet.value === user.diet)?.label}</span>
+        {user.allergens.map((tag) => (
           <span key={tag} className={styles.never}>
             <Icon name="stop" size={14} /> {allergenLabel(tag)}
           </span>
@@ -39,6 +39,7 @@ export function Composer({ genie, onEditFood }: { genie: Genie; onEditFood: () =
           onChange={(event) => setText(event.target.value)}
           placeholder="What would you like to eat?"
           autoComplete="off"
+          maxLength={1000}
           enterKeyHint="send"
         />
         <button className={styles.send} disabled={busy || !text.trim()} aria-label="Send">

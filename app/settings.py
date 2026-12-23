@@ -3,11 +3,17 @@
 On a laptop they can live in .env. A real environment variable wins over .env.
 `or` is used for the defaults so that an empty value, as in .env.example, counts as not set.
 """
+import logging
 import os
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# The log shows warnings of all libraries, and everything from Genie: which model was asked, and how it went.
+# It is set up here because this file is read before anything can go wrong.
+logging.basicConfig(format="%(levelname)s: %(name)s: %(message)s")
+logging.getLogger("genie").setLevel(logging.INFO)
 
 
 def database_url(url: str) -> str:
@@ -38,6 +44,9 @@ GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b"
 GROQ_SPARE_MODEL = os.getenv("GROQ_SPARE_MODEL") or "openai/gpt-oss-20b"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or ""
 GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+
+# 1 = practice mode, for your own computer only: see practice.py. Anything else is off.
+FAKE_MODEL = os.getenv("GENIE_FAKE_MODEL") == "1"
 
 # 1 = real time. 60 = one real second counts as one minute, for demos.
 SIMULATOR_SPEED = float(os.getenv("SIMULATOR_SPEED") or "1")

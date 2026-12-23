@@ -17,7 +17,9 @@ from dataclasses import dataclass, field
 
 import httpx2
 
-from .settings import GEMINI_API_KEY, GEMINI_MODEL, GROQ_API_KEY, GROQ_MODEL, GROQ_SPARE_MODEL
+from .practice import make_practice_model
+from .settings import (DATABASE_URL, FAKE_MODEL, GEMINI_API_KEY, GEMINI_MODEL, GROQ_API_KEY, GROQ_MODEL,
+                       GROQ_SPARE_MODEL)
 
 log = logging.getLogger("genie")
 
@@ -171,6 +173,8 @@ if GEMINI_API_KEY:
     MODELS.append(Gemini(GEMINI_API_KEY, GEMINI_MODEL))
 if GROQ_API_KEY:
     MODELS.append(Groq(GROQ_API_KEY, GROQ_SPARE_MODEL))
+if FAKE_MODEL:  # no real model is asked, even if there are keys. Stops the program if this is a real server.
+    MODELS = [make_practice_model(DATABASE_URL)]
 
 
 async def ask(messages: list[dict], tools: list[dict], on_text: Callable[[str], None],

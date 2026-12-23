@@ -1,6 +1,6 @@
 /** The safety marks on every dish: veg or not, Jain, allergens. Colour is never the only sign. */
-import { allergenLabel } from "@/lib/safety";
-import type { Dish, Profile } from "@/lib/types";
+import { allergenLabel } from "@/lib/labels";
+import type { MenuDish, VegType } from "@/lib/types";
 import styles from "./Marks.module.css";
 
 const VEG = {
@@ -10,7 +10,7 @@ const VEG = {
 };
 
 /** The square with a dot that is printed on every food packet in India. */
-export function DietMark({ type, withLabel = true }: { type: Dish["vegType"]; withLabel?: boolean }) {
+export function DietMark({ type, withLabel = true }: { type: VegType; withLabel?: boolean }) {
   const { label, color } = VEG[type];
   return (
     <span className={styles.diet} style={{ color }}>
@@ -20,29 +20,23 @@ export function DietMark({ type, withLabel = true }: { type: Dish["vegType"]; wi
   );
 }
 
-/** The user's own allergens are filled red and come first. All others are quiet. */
-export function Allergens({ dish, profile }: { dish: Dish; profile: Profile }) {
-  const mine = (tag: string) => profile.allergens.includes(tag);
-  const tags = [...dish.allergens].sort((a, b) => Number(mine(b)) - Number(mine(a)));
-  return tags.map((tag) => (
-    <span key={tag} className={mine(tag) ? styles.mine : styles.allergen}>
-      <span className="sr-only">Contains </span>
-      {allergenLabel(tag)}
-    </span>
-  ));
-}
-
-export function Marks({ dish, profile }: { dish: Dish; profile: Profile }) {
+export function Marks({ dish }: { dish: Pick<MenuDish, "veg_type" | "jain_friendly" | "allergens"> }) {
   return (
     <div className={styles.row}>
-      <DietMark type={dish.vegType} />
-      {dish.jain && <span className={styles.jain}>Jain</span>}
-      <Allergens dish={dish} profile={profile} />
+      <DietMark type={dish.veg_type} />
+      {dish.jain_friendly && <span className={styles.jain}>Jain</span>}
+      {dish.allergens.map((tag) => (
+        <span key={tag} className={styles.allergen}>
+          <span className="sr-only">Contains </span>
+          {allergenLabel(tag)}
+        </span>
+      ))}
     </div>
   );
 }
 
+/** The same words as Genie uses: see SPICE_WORDS in app/agent.py. */
 export function Spice({ level }: { level: number }) {
-  if (level < 3) return null; // mild food needs no warning
-  return <span className={styles.spice}>{level >= 4 ? "Very spicy" : "Spicy"}</span>;
+  if (level < 4) return null; // milder food needs no warning
+  return <span className={styles.spice}>{level === 5 ? "Very spicy" : "Spicy"}</span>;
 }

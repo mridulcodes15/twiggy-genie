@@ -43,11 +43,6 @@
   color: var(--ink-soft);
 }
 
-.mine {
-  background: var(--stop);
-  color: white;
-}
-
 .spice {
   font-weight: 600;
   font-size: 14px;

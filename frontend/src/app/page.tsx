@@ -1,7 +1,7 @@
 "use client";
 /** The whole app is one page: sign in first, then the chat with the cart next to it. */
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthScreen, type FirstScreen } from "@/components/AuthScreen";
 import { CartPanel } from "@/components/CartPanel";
 import { Chat } from "@/components/Chat";
@@ -11,31 +11,38 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { Sheet } from "@/components/Sheet";
 import { BottomBar, DemoNote, TopBar } from "@/components/Bars";
 import { Toast } from "@/components/Toast";
-import type { Session } from "@/lib/demo";
+import { api } from "@/lib/api";
+import type { User } from "@/lib/types";
 import { useGenie } from "@/lib/useGenie";
 import styles from "./page.module.css";
 
 export default function Page() {
-  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<User | null | "checking">("checking");
   const [first, setFirst] = useState<FirstScreen>("login");
+
+  // Reloading the page keeps you signed in, as long as the tab stays open.
+  useEffect(() => {
+    api.resume().then(setUser);
+  }, []);
 
   // Leaving removes <Shop> from the page, and its cart, chat and order go with it.
   const leave = (next: FirstScreen) => {
+    api.signOut();
     setFirst(next);
-    setSession(null);
+    setUser(null);
   };
 
   // reducedMotion="user": Motion drops all movement when the system asks for less of it.
   return (
     <MotionConfig reducedMotion="user">
-      {session ? <Shop session={session} onLeave={leave} /> : <AuthScreen first={first} onEnter={setSession} />}
+      {user === "checking" ? null : user ? <Shop user={user} onLeave={leave} /> : <AuthScreen first={first} onEnter={setUser} />}
     </MotionConfig>
   );
 }
 
 /** The app itself. It is the same for everybody; only the note at the top belongs to the demo. */
-function Shop({ session, onLeave }: { session: Session; onLeave: (next: FirstScreen) => void }) {
-  const genie = useGenie(session);
+function Shop({ user, onLeave }: { user: User; onLeave: (next: FirstScreen) => void }) {
+  const genie = useGenie(user, () => onLeave("login"));
   const [open, setOpen] = useState<"cart" | "profile" | null>(null);
   const close = () => setOpen(null);
 
@@ -51,7 +58,7 @@ function Shop({ session, onLeave }: { session: Session; onLeave: (next: FirstScr
   return (
     <>
       <div className={styles.app}>
-        {session.demo && <DemoNote onSignUp={() => onLeave("signup")} />}
+        {user.is_demo && <DemoNote onSignUp={() => onLeave("signup")} />}
         <TopBar genie={genie} onProfile={() => setOpen("profile")} onOrder={showOrder} />
         <main className={styles.chat}>
           <Chat genie={genie} />

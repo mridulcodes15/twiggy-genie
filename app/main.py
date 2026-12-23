@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import cart, catalogue, chat, demo, location, orders
+from . import cart, catalogue, chat, demo, location, orders, restrictions, suggestions
 from .auth import create_token, current_user, hash_password, password_matches
 from .db import Base, SessionLocal, engine, get_db
 from .eta import find_city
@@ -36,6 +36,8 @@ app.include_router(cart.router)
 app.include_router(orders.router)
 app.include_router(demo.router)
 app.include_router(location.router)
+app.include_router(restrictions.router)
+app.include_router(suggestions.router)
 app.include_router(chat.router)
 
 # A browser asks us first whether a page from another domain may call us (CORS).

@@ -476,3 +476,123 @@ model's memory. A limit in the current message always wins. An older one holds u
 new number, because the user may have relaxed it ("400 is fine").
 Considered: only a stricter prompt; copying `max_price` of the search (wrong for "two dishes under 200 each").
 Limit: it knows wordings like "under", "below", "max", "up to", with digits. "Three hundred at most" is left to the model.
+
+## The web app on the real server
+
+**95. The browser has no food rules.** Its copies of the allergen, diet and "safe suggestion" logic are deleted. It shows `allowed`, `reason`,
+`problems` and `refused_dish` as the server sends them.
+Why: two copies of a safety rule drift apart, and the browser's copy protects nobody.
+To make that possible, cart lines now carry diet, allergens, rating and their own `problem`, and an empty search carries the refused dish.
+Considered: a second request per cart line to look these up.
+
+**96. Mock mode is a pretend server with fixed answers, behind `NEXT_PUBLIC_MOCK=1`, off by default.**
+Why: the same screens run on both, so mock mode cannot hide a mistake in the wiring. It has one fixed user and decides nothing.
+Considered: deleting it (it is still useful for work on the design without a backend).
+
+**97. The API address comes from `NEXT_PUBLIC_API_URL`. A production build without it fails.**
+Why: otherwise a deployed page would silently call the visitor's own computer.
+
+**98. The login token is kept in `sessionStorage`, and each page load starts a new conversation.**
+Why: a reload keeps you logged in, and closing the tab logs you out. The cart and the latest order come from the server.
+Considered: `localStorage` (stays on shared computers); a cookie (safer against injected scripts, but the two sites have different
+domains, so it needs cross-site cookies). Limit: a script injected into the page could read the token. We never render data as HTML.
+
+**99. "Check my order" needs no model.** Our code runs `preview_order` and shows the result. It costs no demo message.
+Why: it is a button with one meaning. The price limit from earlier in the conversation still holds.
+
+## Practice mode and local start
+
+**100. `GENIE_FAKE_MODEL=1` replaces only the language model, by a small keyword matcher.** Everything else is real: tools, database, safety
+rules, the yes, the events.
+Why: recorded conversations would show nothing about whether the app works.
+It is read once at startup. No request field or header is looked at, so a request cannot switch it on.
+
+**101. Practice mode refuses to start if anything looks like production, and logs what it saw.** Signs: `APP_ENV=production`, a database that is
+not SQLite, or a variable that a host sets: `PORT`, `RENDER`, `RAILWAY_ENVIRONMENT`, `FLY_APP_NAME`, `K_SERVICE`, `DYNO`, `VERCEL`,
+`WEBSITE_SITE_NAME`, `KUBERNETES_SERVICE_HOST`.
+Why: one sign that I must remember to set is one that I can forget. Any single sign is enough, so it errs on the side of refusing.
+Limit: an unknown host that sets none of these, with SQLite, would not be noticed. Our deployment uses Postgres and `PORT`.
+
+**102. `scripts/dev.ps1` always uses SQLite and a 12 times faster delivery.**
+Why: `.env` can hold the real Postgres address, and trying things out must not touch it. One minute of the order takes 5 seconds, so you
+can watch it arrive. It starts Next.js directly and not through npm, because Windows asks "Terminate batch job?" after Ctrl+C otherwise.
+
+## Restrictions, swaps, wording
+
+**103. `add_restriction` can only make the food rules stricter** (MCP tool and `POST /api/me/restrictions`). From loose to strict: nonveg,
+eggetarian, veg, jain. A looser diet is refused with 403. There is no way to name something to remove.
+Why: an assistant can be tricked, so the worst it can do is hide dishes. Loosening needs a person in the profile page.
+The new rule stays in the profile, because an allergy does not end with the chat.
+Known words are saved under one standard name ("eggs" as "egg"), so that the profile page can tick its box.
+A word our data does not know, such as sesame, is kept too, and then every dish is refused (2).
+Considered: rules for one conversation only (other MCP clients have no conversation).
+
+**104. Clear statements such as "I'm allergic to peanuts, milk" are found by our code, before the model is asked.**
+Why: this must not depend on a model's memory. The model still handles all other wordings ("no soy for me").
+Considered: only the model. Limit: the code knows "allergic to X" and "X allergy" in English, with known words. It ignores "not allergic to".
+
+**105. Diet and allergens are part of what a confirmation covers.** Any change voids an open preview, also if the dishes are still fine.
+Why: the user agreed under other rules. A new look costs one more yes.
+
+**106. A swap stays at the same restaurant.** With a cart, our code searches its restaurant first. If something fits, the model sees only
+that. If not, it sees the others, and our code tells the user about the move with the new delivery time.
+If the model moves although the first place had something, the change is refused and the old cart comes back.
+It does not apply if the user asks for another restaurant.
+After a move, dessert places are left out unless the user named a dish or a cuisine. This was a rule in the prompt, but then the model
+refused "swap it for a gulab jamun" too.
+Why: moving changes the delivery time and drops the other dishes. The model could not be trusted to remember this.
+Considered: only a rule in the prompt. For this, `search_restaurants` got an optional `restaurant_id`.
+
+**107. Our code writes the line about Genie's pick, from the dish data.** The model's `note` is gone, and it sees "spice 3/5" and not "s3".
+Why: internal words such as "s3 level" had reached the user, and a line from the data is always true.
+Considered: cleaning the model's text with patterns (never complete).
+Limit: when the model answers without a preview, the sentence is still its own.
+
+## Dead ends, waiting times, repeated text
+
+**108. Words for the model and words for the user are kept apart, and a label is written only if its list has entries.**
+Why: "... has nothing that fits. Others:" was meant for the model, and practice mode showed its first line. All other messages were checked:
+menus, carts, restrictions, orders and search notes were fine, and an empty search without a note now says "Nothing found."
+Considered: only repairing that one sentence.
+
+**109. A yes, ok or sure to an open question is answered by our code, with up to three dishes by name.** For example after "Would you like something
+else?". It needs no model and costs no demo message. A second yes gets "Which one: A, B or C?".
+A plain no to a preview says that nothing is ordered and names three dishes too. The cart stays, because the user may only want to wait.
+The three dishes are safe for the user, from different cuisines, and not in the cart already.
+Why: a yes to "something else?" does not say what. Practice mode even searched for a dish called "yes".
+A yes to a concrete question ("may I look up to ₹300?") still goes to the model. But a search that failed in the turn before is refused
+if it comes again unchanged after a yes.
+Considered: a rule in the prompt (107 and 106 show how unreliable that is). Limit: the question is recognised by its words.
+
+**110. If nothing is as spicy as wanted, Genie previews the best of the spiciest dishes there are**, says so in one line, names up to two
+others, and offers to look for something else.
+Why: no Jain dish in the data is above level 3, so "spicy" could never work. A preview costs nothing and can be declined. This
+replaces the limit noted in 91.
+The search tells the level (`spiciest_level`), so other MCP clients can do the same. Below "medium spicy" we do not offer it: a mild
+dessert is no answer to "spicy".
+With a cart, its restaurant still comes first (106), even if another one has a better rated dish. The others are named with their rating.
+Considered: silently counting level 3 as spicy for Jain users (then the user is not told).
+
+**111. The suggestions in the empty chat come from the server: `GET /api/suggestions`.** It tries six searches for this user and returns the
+first four that find something.
+Why: a list per diet in the browser would be a food rule in the browser (95), and it would not know allergens or the city. In Delhi there is
+no Jain lemon rice, for example. The picture is a dish that the search really finds.
+Side effect: with a peanut allergy "Lemon rice" is no longer a chip. Type it to see a refusal.
+
+**112. Dishes are ranked by rating minus a hundredth of the minutes.** Ten more minutes cost a tenth of a star: 4.6 stars in 40 minutes beat
+4.9 stars in 93. The model gets the list in this order and is told to take the first dish that fits.
+Why: the best rated dish alone took 93 minutes. One number is easy to explain and to change.
+Restaurants in the REST and MCP search are still sorted by rating, but the three dishes shown of each use the new order.
+Considered: a fixed limit of 60 minutes (it would hide good dishes even if nothing else fits).
+
+**113. Above 60 minutes our code says that it is a long wait, and names something quicker for the same wishes.** If there is nothing, it says that.
+It stays quiet if the user gave a time limit, because then they know.
+
+**114. The same text appeared twice, for four reasons. All are fixed.**
+(a) The yes repeated the whole search (109). (b) Genie looks in the restaurant of the cart first and then in the city, and both steps gave
+the same sentence, or the same refusal card. The first one now names the restaurant. (c) The page kept a hidden copy of the last reply for
+screen readers. Copying the chat gave it twice. Now the copy is there for one second, after the reply is complete.
+(d) A refused order named its reason, and the new preview named it again.
+
+**115. The empty chat shows its suggestions and restaurants together, and only those of the current city and food rules.**
+Why: after a change of city, the old restaurants stood under the new city's name for a moment, and a tap on one was lost.

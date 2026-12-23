@@ -63,17 +63,20 @@ def view_cart(db: Session, user: User) -> CartResponse:
     problems = []
     if len({item.dish.restaurant_id for item in items}) > 1:  # add_to_cart prevents this; a second look is cheap
         problems.append("Your cart has dishes from more than one restaurant.")
+    lines = []
     for item in items:
-        verdict = dish_allowed(item.dish, user)
-        if not verdict.allowed:
-            problems.append(f"{item.dish.name} ({item.dish_id}): {verdict.reason}")
+        dish, reason = item.dish, dish_allowed(item.dish, user).reason
+        if reason:
+            problems.append(f"{dish.name} ({dish.id}): {reason}")
+        lines.append(CartLine(
+            dish_id=dish.id, name=dish.name, veg_type=dish.veg_type, jain_friendly=dish.jain_friendly,
+            allergens=dish.allergens, spice_level=dish.spice_level, rating=dish.rating, unit_price=dish.price,
+            quantity=item.quantity, line_total=dish.price * item.quantity, problem=reason))
     if not restaurant.is_open:
         problems.append(f"{restaurant.name} is closed and cannot take orders.")
     if travel is None:
         problems.append(f"{restaurant.name} is in {restaurant.city} and cannot deliver to {user.city}.")
 
-    lines = [CartLine(dish_id=i.dish_id, name=i.dish.name, spice_level=i.dish.spice_level, unit_price=i.dish.price, quantity=i.quantity,
-                      line_total=i.dish.price * i.quantity) for i in items]
     return CartResponse(
         restaurant=RestaurantOut.model_validate(restaurant),
         items=lines,

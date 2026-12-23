@@ -48,10 +48,10 @@ function StepRow({ step }: { step: Step }) {
           </motion.span>
         )}
       </span>
-      <span className={styles.text}>{running ? `${step.doing}…` : step.done}</span>
+      <span className={styles.text}>{running ? `${step.summary}…` : step.summary}</span>
       {!running && (
         <button className={styles.more} onClick={() => setDetails(!details)} aria-expanded={details}>
-          Details<span className="sr-only"> about: {step.done}</span>
+          Details<span className="sr-only"> about: {step.summary}</span>
         </button>
       )}
       <AnimatePresence>
@@ -65,7 +65,7 @@ function StepRow({ step }: { step: Step }) {
             transition={{ duration: 0.15 }}
           >
             <b>{step.tool}</b>
-            {`\nsent  ${JSON.stringify(step.input)}\ngot   ${JSON.stringify(step.output, null, 1)}`}
+            {`\nsent  ${JSON.stringify(step.details?.input)}\ngot   ${JSON.stringify(step.details?.output, null, 1)}`}
           </motion.pre>
         )}
       </AnimatePresence>

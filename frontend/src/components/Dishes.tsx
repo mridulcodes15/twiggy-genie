@@ -1,20 +1,17 @@
 "use client";
 /** Dishes to choose from, with their safety marks and an Add button. */
 import { useRef } from "react";
-import { rupees } from "@/lib/cartMath";
-import { findDish, findRestaurant } from "@/lib/mockData";
-import { whyNot } from "@/lib/safety";
+import { rupees, splitName } from "@/lib/labels";
+import type { MenuDish, Restaurant } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
 import { Icon } from "./Icons";
 import { Marks, Spice } from "./Marks";
 import styles from "./Dishes.module.css";
 
-export function DishGrid({ dishIds, restaurantId, genie }: { dishIds: string[]; restaurantId: string; genie: Genie }) {
-  const place = findRestaurant(restaurantId);
+export function DishGrid({ dishes, place, genie }: { dishes: MenuDish[]; place: Restaurant; genie: Genie }) {
   // Dishes the user can eat come first. The others stay visible, so nobody wonders where they went.
-  const blocked = (id: string) => Number(whyNot(findDish(id), genie.profile) !== null);
-  const sorted = [...dishIds].sort((a, b) => blocked(a) - blocked(b));
+  const sorted = [...dishes].sort((a, b) => Number(b.allowed) - Number(a.allowed));
   return (
     <section aria-label={`Dishes at ${place.name}`}>
       <header className={styles.place}>
@@ -24,9 +21,9 @@ export function DishGrid({ dishIds, restaurantId, genie }: { dishIds: string[]; 
         </span>
       </header>
       <ul className={styles.grid}>
-        {sorted.map((id) => (
-          <li key={id}>
-            <DishCard dishId={id} genie={genie} />
+        {sorted.map((dish) => (
+          <li key={dish.id}>
+            <DishCard dish={dish} place={place} genie={genie} />
           </li>
         ))}
       </ul>
@@ -34,35 +31,31 @@ export function DishGrid({ dishIds, restaurantId, genie }: { dishIds: string[]; 
   );
 }
 
-export function DishCard({ dishId, genie }: { dishId: string; genie: Genie }) {
+function DishCard({ dish, place, genie }: { dish: MenuDish; place: Restaurant; genie: Genie }) {
   const art = useRef<HTMLDivElement>(null);
-  const dish = findDish(dishId);
-  const place = findRestaurant(dish.restaurantId);
-  const reason = whyNot(dish, genie.profile);
-  const inCart = genie.cart.find((line) => line.dishId === dishId)?.quantity;
+  const { name, variant } = splitName(dish.name);
+  const inCart = genie.cart.items.find((line) => line.dish_id === dish.id)?.quantity;
 
   return (
-    <article className={reason ? styles.blocked : styles.card}>
+    <article className={dish.allowed ? styles.card : styles.blocked}>
       <div className={styles.art} ref={art}>
-        <DishArt name={dish.name} cuisine={place.cuisine} />
+        <DishArt name={name} cuisine={place.cuisine} />
       </div>
       <div className={styles.info}>
         <h4>
-          {dish.name} {dish.variant && <small>{dish.variant}</small>}
+          {name} {variant && <small>{variant}</small>}
         </h4>
-        <Marks dish={dish} profile={genie.profile} />
+        <Marks dish={dish} />
         <p className={styles.facts}>
-          {dish.prepMinutes + place.travelMinutes} min <Spice level={dish.spice} />
+          {dish.eta_minutes} min <Spice level={dish.spice_level} />
         </p>
         <div className={styles.buy}>
           <strong>{rupees(dish.price)}</strong>
-          {reason ? (
-            <span className={styles.reason}>{reason}</span>
-          ) : (
+          {dish.allowed && (
             <button
               className={styles.add}
-              onClick={() => genie.addDish(dishId, art.current)}
-              disabled={genie.sending}
+              onClick={() => genie.addDish(dish, place, art.current)}
+              disabled={genie.changing}
               aria-label={`Add ${dish.name}`}
             >
               <Icon name="plus" size={20} />
@@ -70,6 +63,7 @@ export function DishCard({ dishId, genie }: { dishId: string; genie: Genie }) {
             </button>
           )}
         </div>
+        {dish.reason && <p className={styles.reason}>{dish.reason}</p>}
       </div>
     </article>
   );

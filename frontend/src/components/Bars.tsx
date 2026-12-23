@@ -1,7 +1,5 @@
 "use client";
 /** The bar at the top, and on phones the bar at the bottom with the cart and the order. */
-import { cartCount, cartTotal } from "@/lib/cartMath";
-import { ORDER_STEPS } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { CountUp } from "./CountUp";
 import { Icon } from "./Icons";
@@ -22,10 +20,7 @@ export function Logo() {
   );
 }
 
-function orderText({ order }: Genie) {
-  if (!order) return null;
-  return order.cancelled ? "Order cancelled" : SHORT_STATUS[ORDER_STEPS[order.step]];
-}
+const orderText = ({ order }: Genie) => order && SHORT_STATUS[order.status];
 
 /** Always visible in the demo. Nobody should wait at the door for a simulated dinner. */
 export function DemoNote({ onSignUp }: { onSignUp: () => void }) {
@@ -47,8 +42,8 @@ export function TopBar({ genie, onProfile, onOrder }: { genie: Genie; onProfile:
       <button className={styles.place} onClick={onProfile}>
         <span className="sr-only">Change where to deliver: </span>
         <Icon name="pin" size={18} />
-        <span className={styles.city}>{genie.profile.city}</span>
-        <span className={styles.address}>{genie.profile.address}</span>
+        <span className={styles.city}>{genie.user.city}</span>
+        <span className={styles.address}>{genie.user.address}</span>
       </button>
       {status && (
         <button className={styles.order} onClick={onOrder}>
@@ -63,7 +58,7 @@ export function TopBar({ genie, onProfile, onOrder }: { genie: Genie; onProfile:
 }
 
 export function BottomBar({ genie, onCart, onOrder }: { genie: Genie; onCart: () => void; onOrder: () => void }) {
-  const count = cartCount(genie.cart);
+  const count = genie.cart.items.reduce((sum, line) => sum + line.quantity, 0);
   const cart = usePulse<HTMLButtonElement>(genie.cartPulse, 1.05);
   const status = orderText(genie);
   return (
@@ -73,7 +68,7 @@ export function BottomBar({ genie, onCart, onOrder }: { genie: Genie; onCart: ()
         {count ? `${count} ${count === 1 ? "dish" : "dishes"}` : "Cart is empty"}
         {count > 0 && (
           <strong>
-            <CountUp from={0} value={cartTotal(genie.cart)} />
+            <CountUp from={0} value={genie.cart.total} />
           </strong>
         )}
       </button>

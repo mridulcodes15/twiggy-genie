@@ -50,6 +50,9 @@ type ChatEvent =
   // The whole cart. Replace the old one.
   | { event: "cart"; data: Cart }
 
+  // The food rules became stricter, because the user said so in the chat. Update the chips.
+  | { event: "profile"; data: { diet: string; allergens: string[]; unknown_allergens: string[] } }
+
   // Show the order card with a yes button. The button sends the message "yes".
   | { event: "preview"; data: Preview }
 
@@ -68,7 +71,8 @@ type Restaurant = { id: string; name: string; city: string; cuisine: string; rat
 type Cart = {
   restaurant: Restaurant | null;       // null when the cart is empty
   items: { dish_id: string; name: string; spice_level: number; unit_price: number; quantity: number;
-           line_total: number }[];
+           line_total: number; veg_type: string; jain_friendly: boolean; allergens: string[]; rating: number;
+           problem: string | null }[];   // why this dish must go
   total: number;                       // whole rupees
   eta_minutes: number | null;
   problems: string[];                  // anything here stops the order
@@ -102,6 +106,9 @@ type Order = {
 - **A preview is open for one message only.** Any message closes it: a plain yes orders, everything else does not. Grey out
   the yes button of older cards.
 - A plain yes is `yes`, `yep`, `yeah`, `haan`, `go ahead`, `place it` or `place the order`, with `please` if you like.
+- If the wanted dish exists but is not allowed, `details.output.refused_dish` of `search_restaurants` holds it, with its `reason`.
+- A yes or no to an open question, and a no to a preview, are answered without a model too, and are free.
+- "Check my order" shows a fresh preview without a model. It does not count as a demo message.
 - When the user taps Add or + on the web page, call the REST routes under `/api/cart`. Genie sees the new cart with the
   next message, and an open preview then needs a new yes.
 - If the connection breaks, the turn still finishes on the server. Load the cart again with `GET /api/cart`.

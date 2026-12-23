@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -21,7 +21,7 @@ from .auth import bearer, user_from_token
 from .cart import lock_user
 from .db import SessionLocal
 from .limits import RateLimit, client_ip
-from .models import ChatUsage, StoredConversation, User
+from .models import ChatUsage, Order, StoredConversation, User
 
 DEMO_MESSAGES = 20
 messages_per_ip = RateLimit(calls=60, seconds=60 * 60)
@@ -66,20 +66,24 @@ def begin(token: str | None, body: ChatRequest, ip: str) -> tuple[User, agent.Co
         # The user is part of the key. Somebody else's conversation id simply starts a new, empty conversation.
         stored = db.get(StoredConversation, (user.id, body.conversation_id))
         if stored is None:
-            stored = StoredConversation(user_id=user.id, id=body.conversation_id, history=[], busy_until=0)
+            # The page was opened again: "where is my food?" should still work.
+            latest_order = db.scalar(select(func.max(Order.id)).where(Order.user_id == user.id))
+            stored = StoredConversation(user_id=user.id, id=body.conversation_id, history=[], busy_until=0,
+                                        order_id=latest_order)
             db.add(stored)
         if stored.busy_until > clock.now():
             raise HTTPException(409, STILL_BUSY)
         stored.busy_until = clock.now() + BUSY_SECONDS
 
         # A yes to an open preview needs no model and is always free: nobody gets stuck one word before dinner.
-        if not (stored.preview and agent.is_plain_yes(body.message)):
+        conversation = agent.Conversation(stored.history, stored.preview, stored.order_id)
+        if agent.simple_answer(body.message, conversation) is None:
             if user.is_demo:
                 _count_demo_message(db, user)
             if not messages_per_ip.allow(ip):
                 raise HTTPException(429, IP_LIMIT, headers={"Retry-After": "3600"})
         db.commit()
-        return user, agent.Conversation(stored.history, stored.preview, stored.order_id)
+        return user, conversation
 
 
 def finish(user: User, conversation_id: str, conversation: agent.Conversation) -> None:

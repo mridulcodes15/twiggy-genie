@@ -2,6 +2,7 @@
   max-width: 36em;
   font-size: 20px;
   line-height: 1.45;
+  white-space: pre-line; /* a reply can have a line break */
 }
 
 .shown {

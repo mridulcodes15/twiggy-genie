@@ -7,12 +7,16 @@ import httpx2
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 
+from .catalogue import worth
 from .mcp_server import mcp_app
 
 TOOL_SECONDS = 15
 
 # The MCP tools that the model calls directly.
-MODEL_TOOLS = ("search_restaurants", "get_menu", "track_order", "cancel_order")
+MODEL_TOOLS = ("search_restaurants", "get_menu", "add_restriction", "track_order", "cancel_order")
+
+# Our code fills this one in itself: a swap stays at the restaurant of the cart.
+HIDDEN_FIELDS = ("restaurant_id",)
 
 # For the cart it has this one. It names the cart it wants, and agent.py makes the MCP calls for it: update_cart,
 # add_to_cart and preview_order. One step instead of three or four, and every step costs the whole prompt again.
@@ -26,7 +30,6 @@ SET_CART = {
                    "items": {"type": "object", "required": ["dish_id", "quantity"], "properties": {
                        "dish_id": {"type": "string"}, "quantity": {"type": "integer"}}}},
         "max_total": {"type": ["integer", "null"], "description": "The user's price limit, if they named one."},
-        "note": {"type": ["string", "null"], "description": "What you assumed, for the user, like: One portion of the best rated spicy dish."},
     }},
 }
 
@@ -39,6 +42,7 @@ DOING = {
     "view_cart": "Looking at your cart",
     "preview_order": "Working out the total",
     "place_order": "Sending your order",
+    "add_restriction": "Updating your food rules",
     "track_order": "Checking your order",
     "cancel_order": "Cancelling your order",
 }
@@ -69,7 +73,8 @@ class Shop:
         except (MCPError, TimeoutError, httpx2.HTTPError):
             return ToolResult(False, {}, "The shop did not answer")
         if result.is_error:
-            return ToolResult(False, {}, " ".join(getattr(part, "text", "") for part in result.content))
+            text = " ".join(getattr(part, "text", "") for part in result.content)
+            return ToolResult(False, {}, text.removeprefix(f"Error executing tool {name}: "))  # the SDK adds that
         return ToolResult(True, result.structured_content)
 
 
@@ -88,6 +93,7 @@ async def open_shop(token: str):
 
 MAX_PLACES = 4
 MAX_DISHES_PER_PLACE = 2
+MAX_DISHES_ONE_PLACE = 6
 
 
 def short_tool(name: str, description: str, schema: dict) -> dict:
@@ -96,9 +102,15 @@ def short_tool(name: str, description: str, schema: dict) -> dict:
     required = schema.get("required", [])
     fields = {}
     for field, full in schema.get("properties", {}).items():
+        if field in HIDDEN_FIELDS and name == "search_restaurants":
+            continue
         kind = next((part for part in full.get("anyOf", []) if part.get("type") != "null"), full)
         # Models like to send null for "not given", and Groq refuses the whole answer if that is not allowed.
         fields[field] = {"type": kind["type"] if field in required else [kind["type"], "null"]}
+        if "items" in kind:
+            fields[field]["items"] = {"type": kind["items"]["type"]}
+        if "enum" in kind:
+            fields[field]["enum"] = kind["enum"] + ([] if field in required else [None])
         if text := full.get("description") or kind.get("description"):
             fields[field]["description"] = text
     return {"name": name, "description": description.split("\n")[0],
@@ -107,7 +119,7 @@ def short_tool(name: str, description: str, schema: dict) -> dict:
 
 def _dish_line(dish: dict) -> str:
     allergens = f" [{', '.join(dish['allergens'])}]" if dish["allergens"] else ""
-    return (f"{dish['id']} {dish['name']} ₹{dish['price']} s{dish['spice_level']} {dish['rating']}* "
+    return (f"{dish['id']} {dish['name']} ₹{dish['price']} spice {dish['spice_level']}/5 {dish['rating']}* "
             f"{dish['eta_minutes']}min{allergens}")
 
 
@@ -115,9 +127,23 @@ def _cart_lines(cart: dict) -> list[str]:
     if not cart["items"]:
         return ["Cart: empty"]
     return [f"Cart from {cart['restaurant']['id']} {cart['restaurant']['name']}, total ₹{cart['total']}:",
-            *[f"{i['quantity']} x {i['dish_id']} {i['name']} ₹{i['unit_price']} s{i['spice_level']}"
+            *[f"{i['quantity']} x {i['dish_id']} {i['name']} ₹{i['unit_price']} spice {i['spice_level']}/5"
               for i in cart["items"]],
             *[f"PROBLEM: {problem}" for problem in cart["problems"]]]
+
+
+STATUS_WORDS = {"PLACED": "placed, the restaurant has not accepted it yet", "ACCEPTED": "accepted by the restaurant",
+                "PREPARING": "being prepared", "OUT_FOR_DELIVERY": "out for delivery", "DELIVERED": "delivered",
+                "CANCELLED": "cancelled"}
+
+
+def ranked(places: list[dict]) -> list[dict]:
+    """Search results with the best dishes first, by rating and delivery time, and the places in the order of their best."""
+    def rank(dish: dict) -> float:
+        return worth(dish["rating"], dish["eta_minutes"])
+
+    places = [place | {"dishes": sorted(place["dishes"], key=rank, reverse=True)} for place in places]
+    return sorted(places, key=lambda place: rank(place["dishes"][0]), reverse=True)
 
 
 def for_model(name: str, result: ToolResult) -> str:
@@ -125,12 +151,11 @@ def for_model(name: str, result: ToolResult) -> str:
         return "REFUSED: " + result.refusal
     data = result.data
     if name == "search_restaurants":
-        places = data["restaurants"]
+        places = ranked(data["restaurants"])
         lines = [data["note"]] if data["note"] else []
         for place in places[:MAX_PLACES]:
             lines.append(f"{place['id']} {place['name']}, {place['cuisine']}, {place['rating']}*")
-            best = sorted(place["dishes"], key=lambda dish: -dish["rating"])
-            lines += [_dish_line(dish) for dish in best[:MAX_DISHES_PER_PLACE]]
+            lines += [_dish_line(dish) for dish in place["dishes"][:MAX_DISHES_ONE_PLACE if len(places) == 1 else MAX_DISHES_PER_PLACE]]
         if len(places) > MAX_PLACES:
             lines.append(f"(+{len(places) - MAX_PLACES} places)")
     elif name == "get_menu":
@@ -138,14 +163,19 @@ def for_model(name: str, result: ToolResult) -> str:
         lines += [_dish_line(dish) for dish in data["dishes"] if dish["allowed"]]
         if blocked := {dish["name"] for dish in data["dishes"] if not dish["allowed"]}:
             lines.append("Not allowed for this user: " + ", ".join(sorted(blocked)))
+    elif name == "add_restriction":
+        lines = [f"Saved. Diet {data['diet']}, allergens: {', '.join(data['allergens']) or 'none'}",
+                 *[f"PROBLEM in the cart: {problem}" for problem in data["cart_problems"]]]
+        if data["unknown_allergens"]:
+            lines.append(f"Our data says nothing about {', '.join(data['unknown_allergens'])}, so now every dish is refused.")
     elif name == "preview_order":
         lines = _cart_lines(data["cart"])
     elif name in ("track_order", "cancel_order"):
-        lines = [f"Order {data['id']}, {data['restaurant_name']}, ₹{data['total']}: {data['status']}, "
+        lines = [f"Order {data['id']}, {data['restaurant_name']}, ₹{data['total']}: {STATUS_WORDS[data['status']]}, "
                  f"{data['minutes_left']} min left, can cancel: {'yes' if data['can_cancel'] else 'no'}"]
     else:
         lines = _cart_lines(data)
-    return "\n".join(lines)
+    return "\n".join(lines) or "Nothing found."
 
 
 # ---------- For people ----------
@@ -160,11 +190,14 @@ def summary(name: str, result: ToolResult) -> str:
         return result.refusal
     data = result.data
     if name == "search_restaurants":
-        return f"Found {_count(len(data['restaurants']), 'open place')}"
+        return data["note"] or f"Found {_count(len(data['restaurants']), 'open place')}"
     if name == "get_menu":
         return f"Read the menu at {data['restaurant']['name']}"
     if name in ("add_to_cart", "update_cart", "view_cart"):
         return f"Your cart: {_count(sum(i['quantity'] for i in data['items']), 'item')}, ₹{data['total']}"
+    if name == "add_restriction":
+        never = f", never {', '.join(data['allergens'])}" if data["allergens"] else ""
+        return f"Your food rules are now: {data['diet']}{never}"
     if name == "preview_order":
         return f"The total is ₹{data['cart']['total']}"
     if name == "place_order":

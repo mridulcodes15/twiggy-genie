@@ -1,24 +1,21 @@
 "use client";
 /** Diet, allergens, city and budget. The sign-up and the profile panel use the same fields. */
 import { useState } from "react";
-import { rupees } from "@/lib/cartMath";
-import { CITIES } from "@/lib/location";
-import { ALLERGENS, DIETS, unknownAllergens } from "@/lib/safety";
+import { ALLERGENS, CITIES, DIETS, rupees } from "@/lib/labels";
 import type { Profile } from "@/lib/types";
 import { Icon } from "./Icons";
-import { LocationPicker } from "./LocationPicker";
 import styles from "./ProfileFields.module.css";
 
 type Props = {
-  profile: Profile;
-  onChange: (profile: Profile) => void;
-  onLocation?: (change: Partial<Profile>) => void; // left out while signing up: the next screen offers it
+  profile: Profile & { unknown_allergens?: string[] }; // the server's answer, once the profile is saved
+  onChange: (change: Partial<Profile>) => void;
+  children?: React.ReactNode; // the location picker. Left out while signing up: the next screen offers it
 };
 
-export function ProfileFields({ profile, onChange, onLocation }: Props) {
+export function ProfileFields({ profile, onChange: set, children }: Props) {
   const [other, setOther] = useState("");
-  const set = (change: Partial<Profile>) => onChange({ ...profile, ...change });
-  const unknown = unknownAllergens(profile);
+  const own = profile.allergens.filter((word) => !ALLERGENS.some(({ tag }) => tag === word)); // typed by hand
+  const unknown = profile.unknown_allergens?.filter((word) => profile.allergens.includes(word)) ?? [];
 
   const toggle = (tag: string) =>
     set({
@@ -61,7 +58,7 @@ export function ProfileFields({ profile, onChange, onLocation }: Props) {
               {label}
             </label>
           ))}
-          {unknown.map((word) => (
+          {own.map((word) => (
             <label key={word} className={styles.allergen}>
               <input type="checkbox" checked onChange={() => toggle(word)} />
               <Icon name="stop" size={17} />
@@ -93,17 +90,13 @@ export function ProfileFields({ profile, onChange, onLocation }: Props) {
 
       <fieldset>
         <legend>Where are you?</legend>
-        {onLocation && (
-          <div className={styles.location}>
-            <LocationPicker profile={profile} onChange={onLocation} />
-          </div>
-        )}
+        {children && <div className={styles.location}>{children}</div>}
         <div className={styles.chips}>
           {CITIES.map((city) => (
             <label key={city} className={styles.city}>
               <input
                 type="radio" name="city" checked={profile.city === city}
-                onChange={() => set({ city, location: null })} // a location in the old city no longer helps
+                onChange={() => set({ city })}
               />
               {city}
             </label>

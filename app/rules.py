@@ -59,6 +59,35 @@ def unknown_allergens(user: User) -> list[str]:
     return [word for word in user.allergens if _clean(word) not in ALLERGEN_WORDS]
 
 
+def checked_allergens(words: list[str]) -> set[str]:
+    """['peanuts', 'milk'] -> {'peanut', 'dairy'}. Words that we cannot check are left out."""
+    return set().union(*(ALLERGEN_WORDS.get(_clean(word), set()) for word in words))
+
+
+def already_covered(word: str, allergens: list[str]) -> bool:
+    """Does the list protect against this already? "peanuts" is covered by "peanut". A word that we cannot check is
+    covered only by itself."""
+    tags = checked_allergens([word])
+    return word in allergens or bool(tags) and tags <= checked_allergens(allergens)
+
+
+_WORD = "(?:" + "|".join(sorted(ALLERGEN_WORDS, key=len, reverse=True)) + ")"
+_STATED = re.compile(  # "allergic to peanuts, milk and eggs" or "a nut allergy"
+    rf"(?P<not>\b(?:not|never|no longer|isn't|aren't|don't|doesn't)\s+(?:\w+\s+){{0,2}})?"
+    rf"(?:\ballergic to (?:all |any )?(?P<list>{_WORD}\b(?:\s*(?:,|&|\band\b|\bor\b)+\s*{_WORD}\b)*)"
+    rf"|\b(?P<one>{_WORD})[ -](?:allergy|allergies|allergic|intolerant|intolerance)\b)", re.IGNORECASE)
+
+
+def stated_allergens(text: str) -> list[str]:
+    """The allergies that somebody plainly states in a message. It knows only clear wordings and known words.
+    Everything else, such as "no peanuts please", is up to the model."""
+    words = []
+    for found in _STATED.finditer(text.replace("’", "'")):
+        if not found["not"]:
+            words += re.findall(rf"\b{_WORD}\b", found["list"] or found["one"], re.IGNORECASE)
+    return [word.lower() for word in words]
+
+
 def _diet_problem(dish: Dish, diet: str) -> str | None:
     if diet == "nonveg":
         return None

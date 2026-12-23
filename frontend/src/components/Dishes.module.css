@@ -103,9 +103,9 @@
 
 .reason {
   color: var(--stop);
+  font-size: 15px;
   font-weight: 650;
-  text-align: right;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 /* Skeletons */

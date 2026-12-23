@@ -1,7 +1,7 @@
 "use client";
 /** The conversation. Each kind of item has its own component; this file picks the right one. */
 import { motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatItem } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { Activity } from "./Activity";
@@ -26,13 +26,14 @@ export function Chat({ genie }: { genie: Genie }) {
     const last = items.at(-1);
     if (!last) return;
     // Your own message, and cards that need an answer, always come into view.
-    if (["user", "preview", "bigOrder", "refusal", "switch", "order"].includes(last.kind)) following.current = true;
+    if (["user", "preview", "refusal", "switch", "order"].includes(last.kind)) following.current = true;
     const row = scroller.current?.querySelector<HTMLElement>("[data-row]:last-child");
     if (following.current && row) scroller.current!.scrollTo({ top: row.offsetTop - ROOM_ABOVE });
   }, [items]);
 
-  // Screen readers get each reply once, whole, instead of word by word.
-  const lastReply = items.findLast((item) => item.kind === "reply");
+  // Between two events nothing moves on the screen. This shows that Genie is still there.
+  const last = items.at(-1);
+  const thinking = genie.busy && (last?.kind === "user" || (last?.kind === "activity" && last.steps.every((s) => s.status !== "running")));
 
   const stopFollowing = () => {
     following.current = false;
@@ -57,12 +58,35 @@ export function Chat({ genie }: { genie: Genie }) {
               <Item item={item} genie={genie} />
             </motion.li>
           ))}
+          {thinking && <li><p className={styles.thinking} role="status">Genie is thinking</p></li>}
         </ol>
       )}
-      <p className="sr-only" aria-live="polite">
-        {lastReply?.kind === "reply" && lastReply.text}
-      </p>
+      <Announcer genie={genie} />
     </div>
+  );
+}
+
+const ANNOUNCE_MS = 1000;
+
+/**
+ * Screen readers get each reply once, whole, instead of word by word. They read it when it appears here. Then it goes
+ * away again: a hidden copy that stays would show up twice when you copy or search the page.
+ */
+function Announcer({ genie: { items, busy } }: { genie: Genie }) {
+  const reply = items.findLast((item) => item.kind === "reply");
+  const [done, setDone] = useState<string | null>(null); // the reply that was read out already
+  const id = reply?.id ?? null;
+
+  useEffect(() => {
+    if (busy || !id) return;
+    const timer = setTimeout(() => setDone(id), ANNOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [busy, id]);
+
+  return (
+    <p className="sr-only" aria-live="polite">
+      {reply?.kind === "reply" && !busy && done !== id && reply.text}
+    </p>
   );
 }
 
@@ -77,18 +101,18 @@ function Item({ item, genie }: { item: ChatItem; genie: Genie }) {
     case "loading":
       return <DishSkeletons />;
     case "dishes":
-      return <DishGrid dishIds={item.dishIds} restaurantId={item.restaurantId} genie={genie} />;
+      return <DishGrid dishes={item.dishes} place={item.place} genie={genie} />;
     case "refusal":
-      return <Refusal item={item} genie={genie} />;
+      return <Refusal dish={item.dish} />;
     case "switch":
       return <SwitchKitchen item={item} genie={genie} />;
     case "preview":
-      return <PreviewTicket item={item} genie={genie} />;
-    case "bigOrder":
-      return <BigOrderTicket item={item} genie={genie} />;
+      return item.preview.is_second_question
+        ? <BigOrderTicket item={item} genie={genie} />
+        : <PreviewTicket item={item} genie={genie} />;
     case "order":
-      return <OrderCard genie={genie} />;
+      return <OrderCard order={item.order} genie={genie} />;
     case "error":
-      return <Problem onRetry={() => genie.send(item.retryText)} />;
+      return <Problem item={item} genie={genie} />;
   }
 }

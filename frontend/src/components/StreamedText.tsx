@@ -1,12 +1,16 @@
 "use client";
-/** Shows a reply word by word. The whole text is there from the start, so the layout never jumps. */
+/**
+ * Shows a reply word by word, at an even speed however the network delivers it. The text can still grow.
+ * Words that are here but not shown yet already take their space, so the layout does not jump.
+ */
 import { useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
-import { WORD_MS } from "@/lib/useGenie";
 import styles from "./StreamedText.module.css";
 
+const WORD_MS = 35;
+
 export function StreamedText({ text }: { text: string }) {
-  const words = text.split(" ");
+  const words = text.replaceAll("**", "").split(" "); // some models write **bold**, although they are told not to
   const [count, setCount] = useState(0);
   const calm = useReducedMotion();
 

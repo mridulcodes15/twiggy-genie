@@ -4,6 +4,7 @@ search_restaurants() and get_menu() are plain functions, so the MCP tools can ca
 The routes at the bottom only connect them to URLs.
 """
 import re
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,60 +19,110 @@ from .rules import dish_allowed, unknown_allergens
 from .schemas import MenuDish, MenuFilters, MenuResponse, RestaurantOut, SearchFilters, SearchResponse, SearchResult
 
 DISHES_PER_RESTAURANT = 3  # examples in a search without a dish name. The menu has them all.
+SPICE_WORDS = ("not spicy", "mild", "medium spicy", "medium spicy", "spicy", "very spicy")  # for the levels 0 to 5
+MEDIUM = 2  # offered to someone who wanted it spicy, if there is nothing spicier. Mild would be no answer.
 
 
-def search_restaurants(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
-    """Open restaurants in the user's city with at least one dish that passes every filter and is safe."""
+def worth(rating: float, minutes: int) -> float:
+    """For ranking: ten more minutes cost a tenth of a star. So 4.6 stars in 40 minutes beat 4.9 stars in 93."""
+    return rating - minutes / 100
+
+
+@dataclass
+class Match:
+    """An open restaurant, and its dishes that pass every filter and are safe for the user."""
+    restaurant: Restaurant
+    travel: int  # minutes
+    dishes: list[Dish]
+
+
+def find_matches(db: Session, user: User, filters: SearchFilters) -> list[Match]:
     city = find_city(user.city)
-    if city is None:
-        return SearchResponse(restaurants=[], note=f"We do not deliver in {user.city} yet.")
-    unknown = unknown_allergens(user)
-    if unknown:
-        return SearchResponse(restaurants=[], note="Our data has no information about "
-                              f"{', '.join(unknown)}, so we cannot confirm any dish is safe for you.")
-
+    if city is None or unknown_allergens(user):
+        return []
     query = (
         select(Restaurant)
         .where(Restaurant.city == city, Restaurant.is_open)
         .order_by(Restaurant.id)  # Postgres promises no order unless asked, and equal ratings keep this one
         .options(selectinload(Restaurant.dishes))  # fetch all dishes in one query, not one per restaurant
     )
+    if filters.restaurant_id:
+        query = query.where(Restaurant.id == filters.restaurant_id)
     if filters.cuisine:
         query = query.where(func.lower(Restaurant.cuisine) == filters.cuisine.strip().lower())
     if filters.min_rating is not None:
         query = query.where(Restaurant.rating >= filters.min_rating)
 
-    results = []
+    matches = []
     for restaurant in db.scalars(query):
         travel = travel_minutes(restaurant, city, user.location)
-        matches = [d for d in restaurant.dishes if _dish_matches(d, user, filters, travel)]
-        if matches:
-            results.append(SearchResult(
-                **RestaurantOut.model_validate(restaurant).model_dump(),
-                matching_dishes=len(matches),
-                price_from=min(d.price for d in matches),
-                eta_minutes=min(d.prep_minutes for d in matches) + travel,
-                dishes=[_menu_dish(d, user, travel) for d in (matches if filters.dish else _best_rated(matches))],
-            ))
+        dishes = [d for d in restaurant.dishes if _dish_matches(d, user, filters, travel)]
+        if dishes:
+            matches.append(Match(restaurant, travel, dishes))
+    return matches
+
+
+def search_restaurants(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
+    """Open restaurants in the user's city with at least one dish that passes every filter and is safe."""
+    if find_city(user.city) is None:
+        return SearchResponse(restaurants=[], note=f"We do not deliver in {user.city} yet.")
+    if unknown := unknown_allergens(user):
+        return SearchResponse(restaurants=[], note="Our data has no information about "
+                              f"{', '.join(unknown)}, so we cannot confirm any dish is safe for you.")
+
+    results = []
+    for match in find_matches(db, user, filters):
+        shown = match.dishes if filters.dish or filters.restaurant_id else _best(match.dishes)
+        results.append(SearchResult(
+            **RestaurantOut.model_validate(match.restaurant).model_dump(),
+            matching_dishes=len(match.dishes),
+            price_from=min(d.price for d in match.dishes),
+            eta_minutes=min(d.prep_minutes for d in match.dishes) + match.travel,
+            dishes=[_menu_dish(d, user, match.travel) for d in shown],
+        ))
     results.sort(key=lambda r: (-r.rating, r.eta_minutes))  # best rated first, then quickest
-    return SearchResponse(restaurants=results, note=None if results else _why_nothing(db, user, city, filters))
+    return SearchResponse(restaurants=results) if results else _why_nothing(db, user, filters)
 
 
-def _why_nothing(db: Session, user: User, city: str, filters: SearchFilters) -> str:
-    """If the dish exists here but is unsafe for this user, say that. It is not the same as "we don't have it"."""
+def _why_nothing(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
+    """An empty result with its reason. If the dish exists here but is unsafe for this user, say that. It is not the same as "we don't have it"."""
+    if filters.restaurant_id:  # the reasons below are about the whole city
+        place = db.get(Restaurant, filters.restaurant_id)
+        return SearchResponse(restaurants=[], note=f"{place.name if place else 'This restaurant'} has nothing that fits "
+                                                   "both your wishes and your food rules.")
     cuisines = db.scalars(select(Restaurant.cuisine).distinct().order_by(Restaurant.cuisine)).all()
     if filters.cuisine and filters.cuisine.strip().lower() not in [c.lower() for c in cuisines]:
-        return f"There is no cuisine called {filters.cuisine}. We have {', '.join(cuisines)}."
+        return SearchResponse(restaurants=[], note=f"There is no cuisine called {filters.cuisine}. "
+                                                   f"We have {', '.join(cuisines)}.")
+    if filters.spice_min and (level := _spiciest(db, user, filters)) >= MEDIUM:
+        if _spiciest(db, user, SearchFilters()) < filters.spice_min:
+            kind = "Jain dish" if user.diet == "jain" and not user.allergens else "dish that fits your food rules"
+            reason = f"No {kind} in {user.city} is that spicy."
+        else:
+            reason = "Nothing that spicy fits all your wishes."
+        return SearchResponse(restaurants=[], note=f"{reason} The spiciest I can offer is {SPICE_WORDS[level]}.",
+                              spiciest_level=level)
     if filters.dish:
+        city = find_city(user.city)
         for dish in db.scalars(select(Dish).join(Restaurant).where(Restaurant.city == city, Restaurant.is_open)):
             verdict = dish_allowed(dish, user)
             if _name_matches(dish, filters.dish) and not verdict.allowed:
-                return f"{dish.name}: {verdict.reason}"
-    return "Nothing matches these filters and is also safe for your diet and allergens."
+                travel = travel_minutes(dish.restaurant, city, user.location)
+                return SearchResponse(restaurants=[], note=f"{dish.name}: {verdict.reason}",
+                                      refused_dish=_menu_dish(dish, user, travel))
+    return SearchResponse(restaurants=[],
+                          note="I found nothing that fits both your wishes and your food rules.")
 
 
-def _best_rated(dishes: list[Dish]) -> list[Dish]:
-    return sorted(dishes, key=lambda d: (-d.rating, d.price, d.id))[:DISHES_PER_RESTAURANT]
+def _spiciest(db: Session, user: User, filters: SearchFilters) -> int:
+    """The highest level that this user can have, if everything else they wanted stays as it is."""
+    matches = find_matches(db, user, filters.model_copy(update={"spice_min": None}))
+    return max((dish.spice_level for match in matches for dish in match.dishes), default=0)
+
+
+def _best(dishes: list[Dish]) -> list[Dish]:
+    """Of one restaurant, so the way to the user is the same for all of them."""
+    return sorted(dishes, key=lambda d: (-worth(d.rating, d.prep_minutes), d.price, d.id))[:DISHES_PER_RESTAURANT]
 
 
 def _spice_fits(dish: Dish, filters: SearchFilters | MenuFilters) -> bool:

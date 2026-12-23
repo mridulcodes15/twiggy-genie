@@ -46,6 +46,22 @@ type Look = {
 };
 
 const LOOKS: Record<string, Look> = {
+  "Paneer Tikka Salad": { food: "salad", base: "#8fbf62", bits: "#f2b56b", shape: "cube" },
+  "Sprouts Chaat": { food: "salad", base: "#b9cf74", bits: "#8a5a2c", shape: "ball" },
+  "Grilled Chicken Bowl": { food: "salad", base: "#8fbf62", bits: "#b5642b", shape: "cube" },
+  "Millet Khichdi": { food: "rice", base: "#e8c66a", bits: "#6f8f3a", shape: "ball" },
+  "Bhel Puri": { food: "rice", base: "#ecc98a", bits: "#b5401f", shape: "ball" },
+  "Crab Masala": { food: "curry", base: "#b8431d", bits: "#e8673a", shape: "leg" },
+  "Prawn Curry": { food: "curry", base: "#e08a35", bits: "#f3a58a", shape: "disc" },
+  "Fish Fry": { food: "vada", base: "#c97a2c", bits: "#8a4a18" },
+  "Pav Bhaji": { food: "curry", base: "#b5381c", bits: "#e7b45f", shape: "cube" },
+  "Vada Pav": { food: "vada", base: "#dba14f", bits: "#8a5a24" },
+  "Dabeli": { food: "vada", base: "#d08c42", bits: "#7d2f1c" },
+  "Chicken Kathi Roll": { food: "dosa", base: "#e0b063", bits: "#9a5a26" },
+  "Egg Biryani": { food: "biryani", base: "#f0b64a", bits: "#fff6df", shape: "ball" },
+  "Hyderabadi Chicken Biryani": { food: "biryani", base: "#eda73a", bits: "#9b4a1f", shape: "leg" },
+  "Mutton Biryani": { food: "biryani", base: "#e59a35", bits: "#6d2f17", shape: "leg" },
+  "Paneer Biryani": { food: "biryani", base: "#f3bd55", bits: "#fff3d6", shape: "cube" },
   "Kadai Paneer": { food: "curry", base: "#c8501f", bits: "#fff3d6", shape: "cube" },
   "Paneer Butter Masala": { food: "curry", base: "#ea8a2e", bits: "#fff6df", shape: "cube" },
   "Dal Makhani": { food: "curry", base: "#6b3322", bits: "#93513a", shape: "ball" },
@@ -341,7 +357,7 @@ export function DishArt({ name, cuisine }: { name: string; cuisine: string }) {
       <circle cx="60" cy="62" r="46" fill={STEEL} />
       <circle cx="60" cy="62" r="46" fill="none" stroke={RIM} strokeWidth="2" />
       <circle cx="60" cy="62" r="39" fill="#f8f4ec" />
-      <Food look={LOOKS[name]} />
+      <Food look={LOOKS[name] ?? LOOKS["Dal Makhani"]} /> {/* a dish that is new in the dataset */}
     </svg>
   );
 }

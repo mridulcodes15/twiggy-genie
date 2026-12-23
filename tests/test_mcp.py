@@ -12,7 +12,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order",
-         "track_order", "cancel_order", "update_cart"}
+         "track_order", "cancel_order", "update_cart", "add_restriction"}
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +71,20 @@ async def refused(client, tool, **arguments):
     return result.content[0].text
 
 
-def test_the_eight_tools_have_typed_inputs_and_outputs(server, new_token):
+def test_restrictions_only_get_stricter(server, new_token):
+    async def action(client):
+        await ok(client, "add_to_cart", dish_id="D0010")
+        old = await ok(client, "preview_order")
+        saved = await ok(client, "add_restriction", allergens=["peanut"], diet="veg")
+        assert saved["allergens"] == ["peanut"] and saved["diet"] == "veg" and saved["cart_problems"]
+        assert "peanut" in await refused(client, "place_order", confirmation_id=old["confirmation_id"])
+        assert "peanut" in await refused(client, "add_to_cart", dish_id="D0010")
+        assert "stricter" in await refused(client, "add_restriction", diet="nonveg")
+        assert (await ok(client, "add_restriction"))["allergens"] == ["peanut"]
+    with_client(server, new_token(), action)
+
+
+def test_all_tools_have_typed_inputs_and_outputs(server, new_token):
     async def action(client):
         return (await client.list_tools()).tools
     tools = {t.name: t for t in with_client(server, new_token(), action)}

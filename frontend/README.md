@@ -1,47 +1,52 @@
-# Genie web app (prototype)
+# Genie web app
 
-A clickable prototype with mock data. It calls no backend and no AI model yet.
+The chat, cart and tracking page. It talks to the backend in `app/`. All decisions about food and money are made there.
 
 ## Run it
 
+The easiest way starts the backend too. See the [main README](../README.md#run-the-whole-app). For the page alone:
+
 ```powershell
-cd frontend
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000. "Try the demo" needs no typing. To log in, any email and any password of 8 characters work: you get a veg user in Pune
-with a peanut allergy. "Sign up" lets you choose. All three open the same app.
+Open http://localhost:3000.
+
+## Settings
+
+Put them in `.env.local`, or in the settings of the host. `.env.example` lists them.
+
+| Name | Meaning | When empty |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | Address of the backend | `http://127.0.0.1:8000`. A production build fails without it |
+| `NEXT_PUBLIC_MOCK` | `1`: fixed answers, no backend, for work on the design | off |
+
+For a chat without a language model but with everything else real, use the practice mode of the backend instead.
 
 ## Things to type
 
 | Type or tap | Shows |
 | --- | --- |
-| Something spicy under ₹300, no peanuts | Tool steps, dish flies into the cart, order ticket |
-| `make it two`, then `yes` | Change by chat, budget and order, tracking |
-| Lemon rice, please | Refusal because of peanuts, with a safe dish instead |
-| Chole bhature for 10 at the office | Above ₹2,000: a second question before ordering |
-| Veg dinner for two | Skeletons, then dishes to add |
-| `dosa` while the cart is from another kitchen, then Add | One kitchen at a time |
-| `show me an error` | The connection error |
-| Use my location | The browser asks. Refuse, and you pick a city by hand |
-| `track` / `cancel` | Order status, cancelling |
+| Something spicy under ₹400 | Tool steps, the cart, the preview |
+| `swap it for something less spicy` | A swap at the same restaurant |
+| `yes` | The order and its tracking |
+| Lemon rice, please (with the peanut allergy) | A refusal with the reason |
+| `I'm allergic to milk` | The profile gets stricter at once |
+| Paneer for 10 at the office | Above ₹2,000: a second question |
 
 ## Where things are
 
 | File | Job |
 | --- | --- |
 | `src/lib/useGenie.ts` | All state and actions. Start reading here. |
-| `src/lib/script.ts` | Turns a message into a plan. Stands in for the AI model. |
-| `src/lib/mockData.ts` | 4 restaurants and 26 dishes copied from `data/`. |
-| `src/lib/safety.ts` | Copy of `app/rules.py` for the mock. The server decides later. |
-| `src/lib/demo.ts` | The three demo profiles and the message limit. |
-| `src/lib/location.ts` | Asks the browser, finds the nearest city. Copy of `app/eta.py` for the mock. |
-| `src/lib/types.ts` | Data shapes, following `app/schemas.py`. |
-| `src/app/page.tsx` | Puts the screens together. |
-| `src/app/globals.css` | Colours, fonts, buttons. |
-| `src/components/` | One file per part of the screen, each with its own CSS file. |
+| `src/lib/api.ts` | The list of calls, and the choice between real and mock |
+| `src/lib/server.ts` | The real calls, and the reader of the chat stream |
+| `src/lib/mock/` | The pretend server for mock mode |
+| `src/lib/types.ts` | Data shapes, following `app/schemas.py` and `docs/chat-events.md` |
+| `src/lib/labels.ts` | Words for allergens, diets and statuses |
+| `src/lib/location.ts`, `demo.ts` | Asking the browser for a location; the three demo cards |
+| `src/app/page.tsx` | Puts the screens together |
+| `src/components/` | One file per part of the screen, each with its own CSS file |
 
-To connect it to the real backend, replace `script.ts`, `mockData.ts`, `safety.ts` and `cartMath.ts` with server answers, and keep the components.
-
-Screenshots are in `screenshots/`.
+Screenshots are in `screenshots/` (not in git).

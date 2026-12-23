@@ -22,6 +22,7 @@ def pytest_configure(config):
     """Runs before any test file is read, so the settings are right when the app is imported."""
     os.environ["SIMULATOR_SPEED"] = "1"
     os.environ["GROQ_API_KEY"] = os.environ["GEMINI_API_KEY"] = ""  # no test may ever call a real model
+    os.environ["GENIE_FAKE_MODEL"] = ""
     os.environ["ALLOWED_ORIGINS"] = "https://genie.example"
     if config.getoption("--postgres"):
         os.environ["DATABASE_URL"] = _make_postgres_schema(config)

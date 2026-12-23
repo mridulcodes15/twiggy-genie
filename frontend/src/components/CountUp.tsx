@@ -2,7 +2,7 @@
 /** A price that counts to its new value instead of jumping. */
 import { animate, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { rupees } from "@/lib/cartMath";
+import { rupees } from "@/lib/labels";
 
 export function CountUp({ value, from = value }: { value: number; from?: number }) {
   const element = useRef<HTMLSpanElement>(null);

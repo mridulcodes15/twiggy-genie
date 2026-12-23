@@ -2,6 +2,7 @@
 
     python scripts/live_chat.py
     python scripts/live_chat.py "chicken biryani for two" "yes"
+    python scripts/live_chat.py --jain "something spicy" "no"
 
 Needs GROQ_API_KEY or GEMINI_API_KEY in .env. It uses its own throwaway database, so nothing in twiggy.db or
 Postgres changes. Each run uses up some of the free daily quota.
@@ -24,6 +25,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
 PROFILE = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500, "address": "12 Test Street"}
+if "--jain" in sys.argv:
+    sys.argv.remove("--jain")
+    PROFILE |= {"diet": "jain", "allergens": [], "city": "Pune"}
 MESSAGES = sys.argv[1:] or ["Something spicy under ₹400", "Swap it for something less spicy", "yes"]
 
 
@@ -34,7 +38,7 @@ def show(event: str, data: dict) -> None:
         print(f"\n   [{data['tool']}] {json.dumps(data['details']['input'], ensure_ascii=False)} -> {data['summary']}")
     elif event == "preview":
         lines = ", ".join(f"{i['quantity']} x {i['name']}" for i in data["cart"]["items"])
-        print(f"   [PREVIEW] {lines} = ₹{data['cart']['total']}, limit {data['max_total']}, spice {[i['spice_level'] for i in data['cart']['items']]}")
+        print(f"   [PREVIEW] {lines} = ₹{data['cart']['total']}, limit {data['max_total']}")
     elif event == "order":
         print(f"   [ORDER {data['id']}] {data['status']}, ₹{data['total']}, to {data['delivery_address']}")
     elif event == "text_reset":

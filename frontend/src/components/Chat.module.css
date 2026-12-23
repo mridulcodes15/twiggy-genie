@@ -42,3 +42,23 @@
     padding: 22px 28px 36px;
   }
 }
+
+.thinking {
+  color: var(--ink-soft);
+  font-size: 17px;
+}
+
+.thinking::after {
+  content: "";
+  display: inline-block;
+  width: 24px;
+  text-align: left;
+  animation: dots 1.2s steps(1) infinite;
+}
+
+@keyframes dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}

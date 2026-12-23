@@ -1,7 +1,7 @@
 # Architecture
 
 A first version, written from [DECISIONS.md](DECISIONS.md). Numbers in brackets, like (20), are entries there.
-The web app still runs on mock data, and the evals (stage 5) are not built yet.
+The evals and the deployment (stage 5) are not done yet.
 
 ## The big picture
 
@@ -19,7 +19,8 @@ flowchart LR
     F --> D[(Postgres or SQLite)]
 ```
 
-It is one Python program. The MCP tools and the REST routes are two thin doors to the same functions, so a rule
+The server is one Python program. The web app in `frontend/` only shows what the server decided (95). Its files are in
+[frontend/README.md](frontend/README.md). The MCP tools and the REST routes are two thin doors to the same functions, so a rule
 is written once and holds for both (30).
 
 ## The files
@@ -32,18 +33,21 @@ is written once and holds for both (30).
 | `app/seed.py` | Checks and loads `data/` on the first start |
 | `app/auth.py` | Passwords and bearer tokens |
 | `app/rules.py` | May this user eat this dish? |
+| `app/restrictions.py` | Makes the food rules stricter, never looser |
 | `app/eta.py` | Delivery time |
 | `app/catalogue.py` | Search and menus |
+| `app/suggestions.py` | What to tap in an empty chat, if it finds something for this user |
 | `app/cart.py` | Cart, and the per-user lock |
 | `app/location.py` | The user's optional location |
 | `app/demo.py`, `app/limits.py` | Demo sessions, their cleanup, and the limit per IP address |
 | `app/orders.py` | Preview, place, track, cancel |
 | `app/simulator.py`, `app/clock.py` | Order status from the time that has passed |
-| `app/mcp_server.py` | The nine MCP tools |
+| `app/mcp_server.py` | The ten MCP tools |
 | `app/chat.py` | `POST /api/chat`: limits, saved conversations, the event stream |
 | `app/agent.py` | Genie: the tool-calling loop, and the code that orders after a yes |
 | `app/agent_tools.py` | The MCP client, and short wordings of tool results |
 | `app/llm.py` | One adapter each for Groq and Gemini, and the switch between them |
+| `app/practice.py` | Practice mode: keywords instead of a model, on a laptop only |
 | `app/schemas.py` | Shapes of all inputs and outputs |
 
 ## The tables
@@ -85,8 +89,8 @@ sequenceDiagram
 
 1. Lock the user, and load the profile again (21).
 2. Claim the confirmation id with one UPDATE (20).
-3. Compare the cart, prices, address and location with what was previewed (19).
-4. Check every dish, the restaurant and the city again.
+3. Check every dish, the restaurant and the city again.
+4. Compare the cart, prices, address, location, diet and allergens with what was previewed (19, 105).
 5. Save the order, empty the cart, and void the user's other ids (22).
 
 If any step refuses, all of it is undone (23).
@@ -112,13 +116,13 @@ flowchart TD
     Q -- something changed --> T[Nothing ordered. New preview]
 ```
 
-**The model never orders.** Its tools are `search_restaurants`, `get_menu`, `set_cart`, `track_order` and `cancel_order`.
+**The model never orders.** Its tools are `search_restaurants`, `get_menu`, `set_cart`, `add_restriction`, `track_order` and `cancel_order`.
 `place_order` is not in its list, and a call to it anyway is refused (76). An order needs all of this:
 
 1. A preview was the last thing in this conversation (77). The confirmation id is on the server, and neither the model nor the
    chat events show it.
 2. The whole message is a plain yes. "Yes but make it two" is not.
-3. Cart, prices, address and location are still what was previewed. `place_order` checks this in the database (19).
+3. Cart, prices, address, location and food rules are still what was previewed. `place_order` checks this in the database (19).
 4. Above Rs 2,000: a second preview card and a second plain yes, with a second id (24, 80).
 
 **The loop** is `ask_model()` in `agent.py`. It sends the instructions, the current facts (diet, allergens, city, cart) and
@@ -135,12 +139,25 @@ compares it with the real cart, calls the MCP tools `update_cart` and `add_to_ca
 - the request is open in a way that changes the order: nothing to search for ("order something"), or it points at nothing
   ("make it two" with an empty cart).
 
-In all other cases it acts: it searches, takes the best rated match, shows the preview, and says in one line what it assumed. So
+In all other cases it acts: it searches, takes the best match by rating and delivery time, and shows the preview. Our code writes one line about the pick
+from the dish data, and that it took one portion if no number was said (107). So
 "something spicy under ₹400" gets a dish and not a question. Nothing is ordered without a yes, so a wrong guess costs one more
 message and no money (93).
 
 **Spice.** The dataset has levels 0 to 5. Spicy means 4 or more, mild means 1 or less. "Less spicy" means at least one level below the
 dish that is being replaced (91).
+
+**A stated allergy or stricter diet** goes into the profile before anything else happens, and closes the open preview. Our code finds
+clear wordings like "allergic to peanuts" itself, and the model handles the rest (103, 104).
+
+**A swap stays at the restaurant** of the cart if it has a dish that fits. Only otherwise Genie moves, and says so with the new delivery
+time (106).
+
+**Messages that need no model** (`simple_answer()` in `agent.py`): a plain yes or no to an open preview, "check my order" (99), and a yes or
+no to an open question like "Would you like something else?", which gets three dishes by name (109).
+
+**Which dish comes first** is rating minus a hundredth of the minutes (112). Above 60 minutes, our code names something quicker (113).
+If nothing is spicy enough, the spiciest dishes there are come instead, and Genie says so (110).
 
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also
 within a turn. A model that failed rests for a while: as long as the provider says after a limit, 5 seconds after a breakdown. If all
@@ -150,8 +167,8 @@ skipped model is in the server log (75, 89).
 **Injected text** meets three walls. Descriptions never leave the database (6). Tool results are marked as data in the
 instructions. And if a model obeyed one anyway, it has no tool that orders or changes an address.
 
-What only the instructions ask of the model, and no code guarantees: asking or acting as described above, naming only real dishes in its own sentences, and respecting an allergen that the user mentions in the
-chat but not in the profile. The preview card is always built from the
+What only the instructions ask of the model, and no code guarantees: asking or acting as described above, naming only real dishes in its own sentences, and noticing an allergy
+or diet in an unusual wording ("milk makes me ill"). The preview card is always built from the
 database, and our code reads a price limit like "under ₹400" from the user's message itself (94).
 
 ## What keeps it safe
@@ -159,6 +176,8 @@ database, and our code reads a price limit like "under ₹400" from the user's m
 | Danger | Protection |
 |---|---|
 | Unsafe dish | `dish_allowed()` runs in search, menu, cart, preview and order (1) |
+| Somebody talks an assistant out of an allergy | `add_restriction` can only add (103) |
+| Practice mode on the live site | The server does not start (101) |
 | Allergen that the data does not cover | Everything is refused (2) |
 | Instructions hidden in descriptions | Descriptions are never returned (6) |
 | Genie orders without asking | The model has no such tool; our code needs a plain yes (76) |

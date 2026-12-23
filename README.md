@@ -1,14 +1,39 @@
 # Twiggy Genie
 
-Order food from any AI assistant over MCP. Work in progress: the commerce API and the MCP server are
-finished; the web app and the evals are next.
+Order food by chatting with Genie on the web, or from any AI assistant over MCP. Work in progress: the evals and the
+deployment are next.
 
 - How it is built: [ARCHITECTURE.md](ARCHITECTURE.md)
 - Why it is built that way: [DECISIONS.md](DECISIONS.md)
 
-## Run locally
+## Run the whole app
 
-You need Python 3.11 or newer.
+You need Python 3.11 or newer and Node.js 20.9 or newer. Do the first three commands of "Only the backend" once. Then, on Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Practice
+```
+
+Open http://localhost:3000 and press **Try the demo**. Ctrl+C stops everything.
+
+- With `-Practice`, a simple keyword matcher stands in for the language model. Tools, rules and orders are real, and it uses no quota.
+- Without it, the real models answer. They need a key in `.env`, see [Genie](#genie).
+- The script always uses the local SQLite file. An order moves 12 times faster than in real life.
+
+By hand, in two terminals:
+
+```powershell
+.venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
+
+```powershell
+npm --prefix frontend run dev
+```
+
+For practice mode by hand, run `$env:GENIE_FAKE_MODEL = "1"` before the first one. By hand, the database in `.env` is used, and
+practice mode refuses to start if that is Postgres.
+
+## Only the backend
 
 ```bash
 python -m venv .venv
@@ -33,6 +58,7 @@ Settings are environment variables. For local use, copy `.env.example` to `.env`
 | `TEST_DATABASE_URL` | a separate Postgres for `pytest --postgres` | those tests cannot run |
 | `ALLOWED_ORIGINS` | web apps on other domains that may call us, separated by commas | only pages on localhost |
 | `PROXY_COUNT` | how many proxies the host puts in front of the app, for the demo limit | 1 |
+| `GENIE_FAKE_MODEL` | `1` for practice mode. The server refuses to start with it if it looks like production | the real models |
 | `SIMULATOR_SPEED` | how fast orders move; 60 means one second counts as a minute | 1, real time |
 
 If `.env` holds your real `DATABASE_URL`, the local server uses that real database.
@@ -50,6 +76,15 @@ returns a token for 24 hours. At most 20 per hour from one IP address. Older dem
 
 `PUT /api/me/location` with `{"latitude": 18.52, "longitude": 73.86}` picks the nearest city and makes delivery times more
 exact. `DELETE /api/me/location` removes it. Both are optional.
+
+## Stricter food rules
+
+`POST /api/me/restrictions` with `{"allergens": ["peanut"], "diet": "veg"}` adds allergens or a stricter diet, never anything looser.
+The MCP tool `add_restriction` does the same. To loosen something, change the profile with `PUT /api/me`.
+
+## Suggestions
+
+`GET /api/suggestions` returns up to four example messages for an empty chat. Each finds something for this user.
 
 ## Genie
 

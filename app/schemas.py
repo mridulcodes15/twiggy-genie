@@ -2,11 +2,13 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, computed_field, field_validator
 
 from .models import AllergenTag, VegType
+from .rules import unknown_allergens
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
+NewAllergen = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=40)]
 
 
 class Profile(BaseModel):
@@ -29,6 +31,20 @@ class Profile(BaseModel):
         if not value:
             raise ValueError("city cannot be blank")
         return value
+
+
+class RestrictionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # so that "remove": [...] is an error, not silently ignored
+
+    allergens: list[NewAllergen] = Field(default_factory=list, max_length=20)
+    diet: Diet | None = None
+
+
+class RestrictionResponse(BaseModel):
+    diet: Diet
+    allergens: list[str]
+    unknown_allergens: list[str]  # our data cannot check these, so now every dish is refused
+    cart_problems: list[str]  # dishes in the cart that are no longer allowed
 
 
 class Location(BaseModel):
@@ -72,6 +88,12 @@ class ProfileResponse(Profile):
     longitude: float | None
     is_demo: bool
 
+    @computed_field
+    @property
+    def unknown_allergens(self) -> list[str]:
+        """Allergens that our data says nothing about. While there is one, every dish is refused."""
+        return unknown_allergens(self)
+
 
 PresetId = Literal["veg-mumbai", "jain-pune", "nonveg-hyderabad"]
 
@@ -109,11 +131,13 @@ VegOnly = Annotated[bool, Field(description="True: only count vegetarian dishes.
 MaxPrice = Annotated[int, Field(gt=0, description="Highest price of one dish, in rupees.")]
 SpiceMin = Annotated[int, Field(ge=0, le=5, description="Lowest spice level, 0 to 5. Spicy means 4, medium 2.")]
 SpiceMax = Annotated[int, Field(ge=0, le=5, description="Highest spice level. Mild means 1, medium 3.")]
+RestaurantId = Annotated[str, Field(description="Only this restaurant, for example R001.")]
 MinRating = Annotated[float, Field(ge=0, le=5, description="Lowest restaurant rating.")]
 MaxEta = Annotated[int, Field(gt=0, description="Longest delivery time in minutes, cooking + travel.")]
 
 
 class SearchFilters(BaseModel):
+    restaurant_id: RestaurantId | None = None
     dish: DishName | None = None
     cuisine: Cuisine | None = None
     veg: VegOnly = False
@@ -153,12 +177,20 @@ class SearchResult(RestaurantOut):
     matching_dishes: int  # dishes that fit the filters AND are safe for this user
     price_from: int  # cheapest matching dish
     eta_minutes: int  # quickest matching dish + travel
-    dishes: list[MenuDish]  # when searching by dish name all matching dishes, otherwise the best rated three
+    dishes: list[MenuDish]  # all matching ones for a dish name or one restaurant, otherwise the best three by rating and time
 
 
 class SearchResponse(BaseModel):
     restaurants: list[SearchResult]
     note: str | None = None  # says why the list is empty
+    refused_dish: MenuDish | None = None  # the list is empty because this dish is not safe for the user
+    spiciest_level: int | None = None  # the list is empty because nothing is that spicy. This level has something.
+
+
+class Suggestion(BaseModel):
+    text: str  # the message that a tap sends
+    dish: str  # an example of what it finds, for the picture
+    cuisine: str
 
 
 # ---------- Cart ----------
@@ -185,10 +217,15 @@ class ChangeQuantity(BaseModel):
 class CartLine(BaseModel):
     dish_id: str
     name: str
+    veg_type: VegType
+    jain_friendly: bool
+    allergens: list[AllergenTag]
     spice_level: int  # so that "less spicy" has something to compare with
+    rating: float
     unit_price: int
     quantity: int
     line_total: int
+    problem: str | None  # why this dish cannot be ordered, for example after a new allergen in the profile
 
 
 class CartResponse(BaseModel):

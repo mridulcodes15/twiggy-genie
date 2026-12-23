@@ -131,7 +131,7 @@ def test_a_changed_location_cancels_the_confirmation(client, login, shop, change
     else:
         share(client, me, R001)
     refused = shop.place(me, confirmation_id)
-    assert refused.status_code == 409 and "location changed" in refused.json()["detail"]
+    assert refused.status_code == 409 and "profile changed" in refused.json()["detail"]
     assert shop.cart(me)["items"]  # nothing was ordered
     assert shop.place(me, shop.preview_id(me)).json()["placed"] is True  # a new preview works
 

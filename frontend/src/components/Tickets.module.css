@@ -162,3 +162,7 @@
   color: var(--marigold);
   mix-blend-mode: normal;
 }
+
+.big .warning {
+  color: var(--ink); /* the light text of the dark ticket cannot be read on this yellow */
+}

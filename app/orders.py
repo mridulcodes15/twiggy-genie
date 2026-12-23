@@ -33,6 +33,7 @@ def _fingerprint(cart: CartResponse, user: User) -> str:
     """A short code for exactly what the user is agreeing to. Any change gives a different code."""
     agreed = {
         "items": sorted([i.dish_id, i.quantity, i.unit_price] for i in cart.items),
+        "diet": user.diet, "allergens": user.allergens,  # agreed under other food rules: look again
         "city": user.city,
         "address": user.address,
         "location": user.location,  # the delivery time they saw depends on it
@@ -107,10 +108,10 @@ def place_order(db: Session, user: User, confirmation_id: str) -> PlaceOrderResp
     confirmation = _claim(db, user, confirmation_id)
 
     cart = view_cart(db, user)
-    if _fingerprint(cart, user) != confirmation.cart_fingerprint:
-        raise HTTPException(409, "Your cart, delivery address or location changed since the preview. Preview the order again.")
     if cart.problems:  # unsafe dish, closed restaurant or wrong city
         raise HTTPException(409, "This order cannot be placed. " + " ".join(cart.problems))
+    if _fingerprint(cart, user) != confirmation.cart_fingerprint:
+        raise HTTPException(409, "Your cart or your profile changed since the preview. Preview the order again.")
 
     if cart.total > HIGH_VALUE_RUPEES and confirmation.purpose != "high_value":
         second = _new_confirmation(db, user, cart, "high_value")

@@ -58,6 +58,11 @@
   font-size: 23px;
 }
 
+.note {
+  color: var(--stop);
+  font-weight: 600;
+}
+
 .places {
   display: grid;
   grid-template-columns: 1fr 1fr;

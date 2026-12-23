@@ -1,26 +1,24 @@
 "use client";
 /** Three ready-made people. One tap on a card starts the demo, with nothing to fill in. */
 import { motion } from "motion/react";
-import { rupees } from "@/lib/cartMath";
 import { PRESETS } from "@/lib/demo";
-import { allergenLabel } from "@/lib/safety";
-import type { Profile } from "@/lib/types";
+import { allergenLabel, rupees } from "@/lib/labels";
 import { DishArt } from "./Art";
 import { Icon } from "./Icons";
 import { DietMark } from "./Marks";
 import styles from "./DemoPicker.module.css";
 
-export function DemoPicker({ onPick }: { onPick: (profile: Profile) => void }) {
+export function DemoPicker({ onPick, disabled }: { onPick: (preset: string) => void; disabled: boolean }) {
   return (
     <ul className={styles.list}>
-      {PRESETS.map(({ id, title, dish, cuisine, profile }, i) => (
+      {PRESETS.map(({ id, title, dish, cuisine, ...profile }, i) => (
         <motion.li
           key={id}
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, delay: i * 0.06 }}
         >
-          <button type="button" className={styles.card} onClick={() => onPick(profile)}>
+          <button type="button" className={styles.card} onClick={() => onPick(id)} disabled={disabled}>
             <span className={styles.art}>
               <DishArt name={dish} cuisine={cuisine} />
             </span>

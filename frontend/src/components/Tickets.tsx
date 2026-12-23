@@ -1,15 +1,12 @@
 "use client";
 /**
- * The order as a paper ticket. Nothing is ordered until the user says yes on one of these,
- * by pressing the button or by typing "yes".
+ * The order as a paper ticket, exactly as the server previewed it. Nothing is ordered until the user says yes,
+ * by pressing the button or by typing "yes". Both send the same message.
  */
 import { AnimatePresence, motion } from "motion/react";
-import { cartEta, cartTotal, HIGH_VALUE, rupees } from "@/lib/cartMath";
-import { findDish, findRestaurant } from "@/lib/mockData";
-import { whyNot } from "@/lib/safety";
+import { rupees } from "@/lib/labels";
 import type { ChatItem } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
-import { CountUp } from "./CountUp";
 import { Icon } from "./Icons";
 import { DietMark } from "./Marks";
 import styles from "./Tickets.module.css";
@@ -20,39 +17,34 @@ const enter = {
   transition: { type: "spring", duration: 0.4, bounce: 0.3 },
 } as const;
 
-export function PreviewTicket({ item, genie }: { item: ChatItem & { kind: "preview" }; genie: Genie }) {
-  const lines = item.placedLines ?? genie.cart; // an open ticket always shows the cart as it is now
-  const { profile, busy } = genie;
+type Props = { item: ChatItem & { kind: "preview" }; genie: Genie };
 
-  if (item.status === "old") return <p className={styles.old}>An earlier version of your order</p>;
-  if (lines.length === 0) return <p className={styles.old}>Your cart is empty now. Pick something new?</p>;
+const writeInstead = () => document.getElementById("message")?.focus();
 
-  const total = cartTotal(lines);
-  const place = findRestaurant(findDish(lines[0].dishId).restaurantId);
-  const problem = lines.find((line) => whyNot(findDish(line.dishId), profile));
+export function PreviewTicket({ item, genie }: Props) {
+  const { preview, status } = item;
+  const { cart } = preview;
+  if (status === "old") return <p className={styles.old}>An earlier version of your order</p>;
 
   return (
     <motion.section className={styles.ticket} aria-label="Check your order" {...enter}>
       <header>
-        <h3>{place.name}</h3>
+        <h3>{cart.restaurant!.name}</h3>
         <p>
-          <Icon name="home" size={18} /> {profile.address || profile.city}
+          <Icon name="home" size={18} /> {preview.delivery_address || preview.delivery_city}
         </p>
       </header>
 
       <ul className={styles.lines}>
-        {lines.map((line) => {
-          const dish = findDish(line.dishId);
-          return (
-            <li key={line.dishId}>
-              <b className="numbers">{line.quantity} ×</b>
-              <span>
-                {dish.name} <DietMark type={dish.vegType} withLabel={false} />
-              </span>
-              <span className="numbers">{rupees(dish.price * line.quantity)}</span>
-            </li>
-          );
-        })}
+        {cart.items.map((line) => (
+          <li key={line.dish_id}>
+            <b className="numbers">{line.quantity} ×</b>
+            <span>
+              {line.name} <DietMark type={line.veg_type} withLabel={false} />
+            </span>
+            <span className="numbers">{rupees(line.line_total)}</span>
+          </li>
+        ))}
       </ul>
 
       <div className={styles.tear} aria-hidden="true" />
@@ -60,74 +52,69 @@ export function PreviewTicket({ item, genie }: { item: ChatItem & { kind: "previ
       <dl className={styles.sums}>
         <div>
           <dt>Total</dt>
-          <dd>
-            <CountUp value={total} />
-          </dd>
+          <dd className="numbers">{rupees(cart.total)}</dd>
         </div>
         <div>
           <dt>At your door in</dt>
-          <dd>{cartEta(lines)} min</dd>
+          <dd>{cart.eta_minutes} min</dd>
         </div>
       </dl>
 
-      {item.status !== "placed" && (
+      {(status === "open" || status === "waiting") && (
         <>
-          {problem ? (
-            <p className={styles.problem}>
-              {findDish(problem.dishId).name}: {whyNot(findDish(problem.dishId), profile)?.toLowerCase()}. Take it out to
-              go on.
-            </p>
-          ) : (
-            total > profile.budget && (
-              <p className={styles.warning}>
-                That's {rupees(total - profile.budget)} over your usual {rupees(profile.budget)}.
-              </p>
-            )
-          )}
-          {item.status === "open" && (
-            <>
-              <div className={styles.buttons}>
-                <button className="button primary" onClick={genie.confirm} disabled={busy || !!problem}>
-                  Yes, place order
-                </button>
-                <button className="button quiet" onClick={genie.askChange} disabled={busy}>
-                  Change something
-                </button>
-              </div>
-              <p className={styles.hint}>Or just type “yes”.</p>
-            </>
-          )}
+          {preview.budget_warning && <p className={styles.warning}>{preview.budget_warning}</p>}
+          <Buttons genie={genie} yes="Yes, place order" no="Change something" />
+          <p className={styles.hint}>Or just type “yes”.</p>
         </>
       )}
-      <Stamp show={item.status === "placed"} />
+      {status === "changed" && <Changed genie={genie} />}
+      <Stamp show={status === "placed"} />
     </motion.section>
   );
 }
 
-export function BigOrderTicket({ item, genie }: { item: ChatItem & { kind: "bigOrder" }; genie: Genie }) {
-  if (item.status === "old") return <p className={styles.old}>You changed the order, so this question is gone.</p>;
-  const total = cartTotal(item.placedLines ?? genie.cart);
+/** The second question of an expensive order. */
+export function BigOrderTicket({ item, genie }: Props) {
+  const { preview, status } = item;
+  if (status === "old") return <p className={styles.old}>You changed the order, so this question is gone.</p>;
+  const total = rupees(preview.cart.total);
   return (
     <motion.section className={styles.big} aria-label="Confirm a big order" {...enter}>
-      <h3>{item.status === "placed" ? "Big order" : "That's a big one. Sure?"}</h3>
-      <p className={styles.bigTotal}>{rupees(total)}</p>
-      <p>
-        {item.status === "placed"
-          ? "Thanks for checking twice."
-          : `Nothing is ordered yet. Above ${rupees(HIGH_VALUE)}, I always ask twice.`}
-      </p>
-      {item.status === "open" && (
-        <div className={styles.buttons}>
-          <button className="button primary" onClick={genie.confirm} disabled={genie.busy}>
-            Yes, order for {rupees(total)}
-          </button>
-          <button className="button quiet" onClick={genie.askChange} disabled={genie.busy}>
-            Not yet
-          </button>
-        </div>
-      )}
-      <Stamp show={item.status === "placed"} />
+      <h3>{status === "placed" ? "Big order" : "That's a big one. Sure?"}</h3>
+      <p className={styles.bigTotal}>{total}</p>
+      <p>{status === "placed" ? "Thanks for checking twice." : "Nothing is ordered yet. For big orders I always ask twice."}</p>
+      {(status === "open" || status === "waiting") && <Buttons genie={genie} yes={`Yes, order for ${total}`} no="Not yet" />}
+      {status === "changed" && <Changed genie={genie} />}
+      <Stamp show={status === "placed"} />
     </motion.section>
+  );
+}
+
+function Buttons({ genie, yes, no }: { genie: Genie; yes: string; no: string }) {
+  const resting = genie.busy || genie.changing;
+  return (
+    <div className={styles.buttons}>
+      <button className="button primary" onClick={genie.confirm} disabled={resting}>
+        {yes}
+      </button>
+      <button className="button quiet" onClick={writeInstead} disabled={resting}>
+        {no}
+      </button>
+    </div>
+  );
+}
+
+function Changed({ genie }: { genie: Genie }) {
+  if (genie.cart.items.length === 0) return <p className={styles.warning}>Your cart is empty now.</p>;
+  return (
+    <>
+      <p className={styles.warning}>Your cart or profile changed since then.</p>
+      <div className={styles.buttons}>
+        <button className="button primary" onClick={genie.checkOrder} disabled={genie.busy || genie.changing}>
+          Check again
+        </button>
+      </div>
+    </>
   );
 }
 

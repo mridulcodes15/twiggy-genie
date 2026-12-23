@@ -1,12 +1,12 @@
 "use client";
 /**
  * Three ways in: the demo, logging in, or signing up in two short steps. All of them open the same app.
- * Any email and password work in the prototype.
  */
 import { motion } from "motion/react";
 import { useState } from "react";
-import type { Session } from "@/lib/demo";
-import type { Profile } from "@/lib/types";
+import { api } from "@/lib/api";
+import { ApiError } from "@/lib/server";
+import type { Profile, User } from "@/lib/types";
 import { DishArt } from "./Art";
 import { Logo } from "./Bars";
 import { DemoPicker } from "./DemoPicker";
@@ -21,35 +21,41 @@ const WALL = [
   ["Quinoa Salad", "Healthy"], ["Veg Hakka Noodles", "Chinese"], ["Idli Sambar", "Breakfast"],
 ];
 
-const NEW_PROFILE: Profile = { diet: "veg", allergens: [], city: "Pune", address: "", budget: 500, location: null };
-
-/** What the mock finds for everybody who logs in. */
-const SAVED_PROFILE: Profile = {
-  diet: "veg",
-  allergens: ["peanut"],
-  city: "Pune",
-  address: "14 Prabhat Road, Erandwane",
-  budget: 500,
-  location: null,
-};
+const NEW_PROFILE: Profile = { diet: "veg", allergens: [], city: "Pune", address: "", budget: 500 };
 
 export type FirstScreen = "login" | "signup";
-type Props = { first: FirstScreen; onEnter: (session: Session) => void };
+type Props = { first: FirstScreen; onEnter: (user: User) => void };
 
 export function AuthScreen({ first, onEnter }: Props) {
   const [screen, setScreen] = useState<FirstScreen | "food" | "demo">(first);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [profile, setProfile] = useState(NEW_PROFILE);
-  const [error, setError] = useState<{ field: "email" | "password"; text: string } | null>(null);
+  const [error, setError] = useState<{ field?: "email" | "password"; text: string } | null>(null);
+  const [entering, setEntering] = useState(false);
+
+
+  async function enter(way: Promise<User>) {
+    setEntering(true);
+    setError(null);
+    try {
+      onEnter(await way);
+    } catch (problem) {
+      if (!(problem instanceof ApiError)) throw problem;
+      setEntering(false);
+      if (problem.status !== 409) return setError({ text: problem.message });
+      setScreen("signup"); // the email is taken, and that field is one screen back
+      setError({ field: "email", text: problem.message });
+    }
+  }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (screen === "food") return onEnter({ profile, demo: false });
+    if (screen === "food") return void enter(api.signUp(email, password, profile));
     if (!/^\S+@\S+\.\S+$/.test(email)) return setError({ field: "email", text: "That email looks incomplete." });
     if (password.length < 8) return setError({ field: "password", text: "Use at least 8 characters." });
     setError(null);
-    if (screen === "login") onEnter({ profile: SAVED_PROFILE, demo: false });
+    if (screen === "login") void enter(api.login(email, password));
     else setScreen("food");
   }
 
@@ -84,10 +90,11 @@ export function AuthScreen({ first, onEnter }: Props) {
           transition={{ duration: 0.28 }}
         >
           <Logo />
+          {error && !error.field && <p className={styles.error} role="alert">{error.text}</p>}
           {screen === "demo" ? (
             <>
               <h1>Who's hungry?</h1>
-              <DemoPicker onPick={(chosen) => onEnter({ profile: chosen, demo: true })} />
+              <DemoPicker onPick={(preset) => void enter(api.startDemo(preset))} disabled={entering} />
               <p className={styles.other}>
                 <button type="button" onClick={() => go("login")}>
                   Back
@@ -97,8 +104,8 @@ export function AuthScreen({ first, onEnter }: Props) {
           ) : screen === "food" ? (
             <>
               <h1>How do you eat?</h1>
-              <ProfileFields profile={profile} onChange={setProfile} />
-              <button className="button primary">Start eating</button>
+              <ProfileFields profile={profile} onChange={(change) => setProfile({ ...profile, ...change })} />
+              <button className="button primary" disabled={entering}>Start eating</button>
             </>
           ) : (
             <>
@@ -116,7 +123,7 @@ export function AuthScreen({ first, onEnter }: Props) {
                 autoComplete={screen === "login" ? "current-password" : "new-password"}
                 error={error?.field === "password" ? error.text : undefined}
               />
-              <button className="button quiet">{screen === "login" ? "Log in" : "Next"}</button>
+              <button className="button quiet" disabled={entering}>{screen === "login" ? "Log in" : "Next"}</button>
               <p className={styles.other}>
                 {screen === "login" ? "New here?" : "Been here before?"}{" "}
                 <button type="button" onClick={() => go(screen === "login" ? "signup" : "login")}>

@@ -2,6 +2,10 @@ import json
 
 from app.seed import DATA_DIR
 
+import pytest
+
+from app.catalogue import worth
+
 URL = "/api/restaurants"
 RESTAURANTS = json.loads((DATA_DIR / "restaurants.json").read_text(encoding="utf-8"))
 
@@ -111,12 +115,50 @@ def test_dish_name_matches_whole_words_only(client, login):
     assert client.get(URL, headers=login(), params={"dish": ""}).status_code == 422
 
 
-def test_other_searches_list_the_three_best_rated_matches(client, login):
+def test_other_searches_list_the_three_best_by_rating_and_time(client, login):
     headers = login("veg", ["peanut"])
     found = search(client, headers, max_price=400)
     for r in found:
         allowed = [d for d in menu(client, headers, r["id"])["dishes"] if d["allowed"] and d["price"] <= 400]
-        assert [d["rating"] for d in r["dishes"]] == sorted((d["rating"] for d in allowed), reverse=True)[:3]
+        value = [d["rating"] - d["eta_minutes"] / 100 for d in r["dishes"]]
+        assert value == pytest.approx(sorted((d["rating"] - d["eta_minutes"] / 100 for d in allowed), reverse=True)[:3])
+
+
+def test_a_quick_dish_beats_a_slightly_better_slow_one():
+    assert worth(4.6, 40) > worth(4.9, 93)
+    assert worth(4.9, 40) > worth(4.0, 20)  # but a clearly better dish is worth twenty minutes
+
+
+def test_nothing_is_that_spicy(client, login):
+    ask = {"spice_min": 4}
+    pune = client.get(URL, headers=login("jain", city="Pune"), params=ask).json()
+    assert pune["restaurants"] == [] and pune["spiciest_level"] == 3
+    assert pune["note"] == "No Jain dish in Pune is that spicy. The spiciest I can offer is medium spicy."
+    careful = client.get(URL, headers=login("jain", ["peanut"], "Pune"), params=ask).json()
+    assert careful["note"].startswith("No dish that fits your food rules in Pune")  # the allergen may be the reason
+    cheap = client.get(URL, headers=login("veg", city="Pune"), params=ask | {"dish": "paneer butter masala", "max_eta_minutes": 45}).json()
+    assert cheap["restaurants"] or cheap["note"].startswith("Nothing that spicy fits all your wishes.")
+    mild = client.get(URL, headers=login("jain", city="Pune"), params=ask | {"dish": "rasmalai"}).json()
+    assert mild["spiciest_level"] is None  # a mild dessert is no answer to "spicy"
+
+
+@pytest.mark.parametrize("diet, allergens, city", [("jain", [], "Pune"), ("jain", [], "Delhi"), ("veg", ["peanut"], "Mumbai"),
+                                                   ("nonveg", [], "Hyderabad"), ("jain", ["dairy", "peanut"], "Chennai")])
+def test_every_suggestion_finds_something(client, login, diet, allergens, city):
+    from app.suggestions import CANDIDATES
+    me = login(diet, allergens, city)
+    texts = [s["text"] for s in client.get("/api/suggestions", headers=me).json()]
+    assert 2 <= len(texts) <= 4
+    for text, filters in CANDIDATES:
+        if text in texts:
+            assert search(client, me, **filters.model_dump(exclude_none=True, exclude_defaults=True))
+    assert ("Something spicy under ₹400" in texts) == (diet != "jain")
+    assert not ("Lemon rice, please" in texts and "peanut" in allergens)
+
+
+def test_no_suggestions_if_nothing_is_safe(client, login):
+    assert client.get("/api/suggestions", headers=login("veg", ["sesame"])).json() == []
+    assert client.get("/api/suggestions").status_code == 401
 
 
 def test_an_unsafe_dish_is_not_reported_as_missing(client, login):
@@ -161,3 +203,15 @@ def test_spice_must_be_from_0_to_5(client, login):
     headers = login()
     assert client.get(URL, headers=headers, params={"spice_min": 6}).status_code == 422
     assert client.get(f"{URL}/R001/menu", headers=headers, params={"spice_max": -1}).status_code == 422
+
+
+def test_one_restaurant_only(client, login):
+    found = client.get(URL, headers=login("veg"), params={"restaurant_id": "R001", "spice_max": 1}).json()["restaurants"]
+    assert [r["id"] for r in found] == ["R001"]
+    assert len(found[0]["dishes"]) == found[0]["matching_dishes"] > 3  # all of them, not only the best three
+
+
+def test_an_unsafe_dish_comes_with_its_reason(client, login):
+    found = client.get(URL, headers=login("veg", ["peanut"]), params={"dish": "lemon rice"}).json()
+    assert found["restaurants"] == [] and "peanut" in found["note"]
+    assert found["refused_dish"]["allowed"] is False and "peanut" in found["refused_dish"]["reason"]

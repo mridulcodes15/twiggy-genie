@@ -1,22 +1,22 @@
 "use client";
 /** The cart as a restaurant bill. On a desktop it is always there, on a phone it opens as a sheet. */
 import { AnimatePresence, motion } from "motion/react";
-import { cartEta, cartTotal, rupees } from "@/lib/cartMath";
-import { findDish, findRestaurant } from "@/lib/mockData";
-import { whyNot } from "@/lib/safety";
+import { rupees, splitName } from "@/lib/labels";
 import type { CartLine } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
 import { CountUp } from "./CountUp";
 import { Icon } from "./Icons";
-import { Marks } from "./Marks";
+import { Marks, Spice } from "./Marks";
 import { usePulse } from "./usePulse";
 import styles from "./CartPanel.module.css";
 
 export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => void }) {
   const { cart, busy } = genie;
   const bill = usePulse<HTMLElement>(genie.cartPulse, 1.03);
-  const place = cart[0] && findRestaurant(findDish(cart[0].dishId).restaurantId);
+  const place = cart.restaurant;
+  // A problem with one dish is shown at that dish. These concern the whole cart, such as a closed restaurant.
+  const general = cart.problems.filter((text) => !cart.items.some((line) => line.problem && text.includes(line.problem)));
 
   function check() {
     onLeave?.(); // on a phone: close the sheet, the ticket is in the chat
@@ -40,9 +40,9 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
         <>
           <ul className={styles.lines}>
             <AnimatePresence initial={false}>
-              {cart.map((line) => (
+              {cart.items.map((line) => (
                 <motion.li
-                  key={line.dishId}
+                  key={line.dish_id}
                   layout="position"
                   exit={{ opacity: 0, x: 40 }}
                   transition={{ duration: 0.22 }}
@@ -53,16 +53,19 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
             </AnimatePresence>
           </ul>
           <footer>
+            {general.map((text) => (
+              <p key={text} className={styles.reason}>{text}</p>
+            ))}
             <p className={styles.eta}>
-              <Icon name="clock" size={19} /> About {cartEta(cart)} min
+              <Icon name="clock" size={19} /> {cart.eta_minutes === null ? "No delivery to you" : `About ${cart.eta_minutes} min`}
             </p>
             <p className={styles.total}>
               Total{" "}
               <strong>
-                <CountUp from={0} value={cartTotal(cart)} />
+                <CountUp from={0} value={cart.total} />
               </strong>
             </p>
-            <button className="button primary" onClick={check} disabled={busy}>
+            <button className="button primary" onClick={check} disabled={busy || genie.changing || cart.problems.length > 0}>
               Check my order
             </button>
           </footer>
@@ -73,37 +76,37 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
 }
 
 function Line({ line, genie }: { line: CartLine; genie: Genie }) {
-  const dish = findDish(line.dishId);
-  const reason = whyNot(dish, genie.profile);
-  const change = (by: number) => genie.setQuantity(line.dishId, line.quantity + by);
+  const { name } = splitName(line.name);
+  const change = (by: number) => genie.setQuantity(line.dish_id, line.quantity + by);
   return (
     <div className={styles.line}>
       <span className={styles.art}>
-        <DishArt name={dish.name} cuisine={findRestaurant(dish.restaurantId).cuisine} />
+        <DishArt name={name} cuisine={genie.cart.restaurant?.cuisine ?? ""} />
       </span>
       <div className={styles.what}>
-        <h3>{dish.name}</h3>
-        <Marks dish={dish} profile={genie.profile} />
-        {reason && <p className={styles.reason}>{reason}. Please take it out.</p>}
+        <h3>{line.name}</h3>
+        <Marks dish={line} />
+        <Spice level={line.spice_level} />
+        {line.problem && <p className={styles.reason}>{line.problem} Please take it out.</p>}
       </div>
       <button
         className={styles.remove}
-        onClick={() => genie.removeDish(line.dishId)}
-        disabled={genie.sending}
-        aria-label={`Remove ${dish.name}`}
+        onClick={() => genie.removeDish(line.dish_id)}
+        disabled={genie.changing}
+        aria-label={`Remove ${name}`}
       >
         <Icon name="bin" size={20} />
       </button>
-      <div className={styles.stepper} role="group" aria-label={`How many ${dish.name}`}>
-        <button onClick={() => change(-1)} disabled={line.quantity === 1 || genie.sending} aria-label="One less">
+      <div className={styles.stepper} role="group" aria-label={`How many ${name}`}>
+        <button onClick={() => change(-1)} disabled={line.quantity === 1 || genie.changing} aria-label="One less">
           <Icon name="minus" size={20} />
         </button>
         <span className="numbers" aria-live="polite">{line.quantity}</span>
-        <button onClick={() => change(1)} disabled={line.quantity === 50 || genie.sending} aria-label="One more">
+        <button onClick={() => change(1)} disabled={line.quantity === 50 || genie.changing} aria-label="One more">
           <Icon name="plus" size={20} />
         </button>
       </div>
-      <strong className={`${styles.price} numbers`}>{rupees(dish.price * line.quantity)}</strong>
+      <strong className={`${styles.price} numbers`}>{rupees(line.line_total)}</strong>
     </div>
   );
 }
