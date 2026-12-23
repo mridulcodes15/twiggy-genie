@@ -159,3 +159,25 @@ class Confirmation(Base):
     expires_at: Mapped[int]  # seconds since 1970 (UTC)
     # Set once, by a single UPDATE ... WHERE used_at IS NULL, so two calls cannot both use the same id.
     used_at: Mapped[int | None] = mapped_column(default=None)
+
+
+# ---------- Genie ----------
+
+class StoredConversation(Base):
+    """What Genie remembers. The key is user AND id, so an id from another user finds nothing."""
+    __tablename__ = "conversations"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # chosen by the browser
+    history: Mapped[list[dict]] = mapped_column(JSON)  # messages, in the format of llm.py
+    preview: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # waiting for a yes, with its confirmation id
+    order_id: Mapped[int | None]  # the latest order made in this conversation
+    busy_until: Mapped[int]  # a turn is running until then: one message at a time
+
+
+class ChatUsage(Base):
+    """How many messages a demo user has sent, in all their conversations together."""
+    __tablename__ = "chat_usage"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    messages: Mapped[int]

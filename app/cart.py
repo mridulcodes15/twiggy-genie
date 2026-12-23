@@ -125,6 +125,11 @@ def remove_from_cart(db: Session, user: User, dish_id: str) -> CartResponse:
     return view_cart(db, user)
 
 
+def update_cart(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
+    """For the MCP tool, where one tool is easier to choose than two: 0 means remove."""
+    return change_quantity(db, user, dish_id, quantity) if quantity else remove_from_cart(db, user, dish_id)
+
+
 router = APIRouter(prefix="/api/cart", tags=["cart"])
 
 

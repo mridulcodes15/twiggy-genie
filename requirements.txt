@@ -6,8 +6,8 @@ psycopg[binary]==3.3.10
 pydantic[email]==2.14.4
 bcrypt==5.1.0
 mcp==2.4.0
+httpx2==2.18.1
 python-dotenv==1.2.4
 
 # Only for the tests
 pytest==9.2.0
-httpx2==2.18.1

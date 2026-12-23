@@ -298,7 +298,7 @@ Considered: one route with an option.
 Why: the same code cannot show different features. A browser test compares the screens.
 Considered: a separate demo page.
 
-**65. Rules for the chat endpoint (stage 4, not built yet).**
+**65. Rules for the chat endpoint.** Built since: see 73 to 88.
 1. The LLM key is an environment variable on the server. It is never sent to the browser, never in a `NEXT_PUBLIC_`
    variable, never in a log or an error message. The browser talks only to our server.
 2. A demo session gets 20 messages in total. The count is stored in the database with the demo user, and is raised in one
@@ -308,7 +308,7 @@ Considered: a separate demo page.
 5. A limit answers with status 429 and a friendly sentence that says what still works and what to do next. The app shows it
    as an ordinary reply from Genie. The cart, the order and tracking keep working.
 6. If the LLM provider itself refuses or is down, say so kindly. Never show its raw error.
-7. Limits also apply to a typed "yes", but never to the "Yes, place order" button, which needs no LLM.
+7. A plain yes to an open preview is not counted (changed in 85).
 Why: a public demo with a paid key invites misuse, and a limit without an explanation looks like a broken app.
 Considered: counting in the browser (anyone can reset it), asking visitors for their own key.
 
@@ -347,3 +347,81 @@ Considered: keeping both and hoping that the user notices.
 **72. No migration tool for the new columns.** The local database is deleted and made again.
 Why: it holds only the catalogue, which reloads from `data/`, and nothing is deployed yet.
 Considered: Alembic (worth it once real users exist).
+
+## Genie, the agent
+
+**73. Groq first (`openai/gpt-oss-120b`), then Gemini (`gemini-3.5-flash-lite`), then a spare Groq model
+(`openai/gpt-oss-20b`).** Checked on 23 Dec 2026 in the providers' docs and with a few real calls.
+Why: all three support tool calling and have free plans. Groq answered in about 1 second. Its free plan allows 100 requests
+per day and 8,000 tokens per minute for each model, so a second model really adds room. Groq's Llama models were shut
+down in August 2026. In our calls `gemini-3.6-flash` twice took too long and `gemini-3.8-flash` was overloaded.
+Considered: Gemini first (slower, and its free plan may use the texts to improve Google's products), only one provider.
+
+**74. Our own loop and plain HTTP, no agent framework and no provider SDKs.** Both providers speak the "chat completions"
+format, so `llm.py` has the shared part once, and each adapter holds only the differences.
+Why: under 200 lines that I can explain. The one real difference is that Gemini refuses tool calls without its
+"thought signature". We store the signature, and send Google's documented placeholder for calls that Groq made.
+Considered: LangChain, the OpenAI SDK, one SDK per provider.
+
+**75. When a model fails, the next one takes over, also in the middle of a turn.** A provider that is limited, down or
+slower than 20 seconds is left alone for a while. If all are paused for 15 seconds or less, we wait once.
+Exception: if half an answer is already on the screen, we show an error instead of starting again.
+Why: with these free limits, a switch in mid-turn is normal and not rare.
+Considered: collecting the whole answer before showing it (no live text).
+
+**76. The model does not get `place_order`. Only our code calls it.** It needs an open preview in this conversation and a
+message that is a plain yes as a whole.
+Why: a model can be tricked or simply be wrong. What it cannot call, it cannot get wrong.
+Considered: a rule in the instructions; letting the model call it and checking afterwards.
+
+**77. Any message closes the open preview.** Only a yes that directly answers "Shall I place this order?" counts.
+Why: the model might ask "Raita with that?" after the preview. A yes to that question must not order.
+Considered: keeping the preview open until the cart changes.
+Limit: after "Is it spicy?" the user sees the preview once more before ordering.
+
+**78. Our code ends the turn after a preview, and writes the summary and the question itself.**
+Why: the last sentence before a yes is always the real order with the real total. It saves a model call too. In the first
+live run, the model wrote `preview_order(...)` as text when it had to speak and call a tool at once.
+Considered: letting the model describe the order (it could describe it wrongly).
+
+**79. If something changed after the preview, the yes orders nothing and shows a new preview.** The user's limit is kept.
+The check is the fingerprint inside `place_order` (19), so there is only one such rule.
+Considered: comparing the cart in the agent as well (two rules that could disagree).
+
+**80. A second yes above Rs 2,000 uses the second id of `place_order` (24).** It must be plain and direct as well.
+
+**81. The agent uses a real MCP client with the user's own token, connected inside the program.** It speaks the same HTTP to
+`/mcp`, but without the network.
+Why: the login check, input checks and tools are exactly those that the graders test. The server needs no knowledge of its own
+address, and cannot run out of connections by calling itself.
+Considered: calling `http://localhost` (needs the port), calling the shop functions directly (skips the MCP layer).
+
+**82. A ninth MCP tool, `update_cart`.** It sets a quantity, and 0 removes the dish.
+Why: with only `add_to_cart`, "swap the paneer" and "one less" are impossible. The eight required tools are unchanged.
+Considered: a REST call from the agent (then it would not use only MCP), two separate tools.
+
+**83. The model gets short lines instead of the full JSON.** It sees no confirmation ids, no address and no descriptions.
+Why: a menu costs a third of the tokens, and the free plan allows 8,000 per minute. What is not sent cannot leak.
+Considered: sending the raw JSON. The browser still gets it, without the ids, for "show details".
+
+**84. Conversations are stored in the database, under user AND conversation id.** The browser chooses the id.
+Why: a restart loses nothing. Somebody else's id simply starts an empty conversation, so there is nothing to guess. New
+tables need no change to existing ones.
+Considered: memory only; ids made by the server (one more event to handle). About 12,000 letters are kept, cut at whole turns.
+
+**85. A plain yes to an open preview is free: no message limit applies.**
+Why: it needs no model, and nobody should be stopped one word before dinner. It cannot be misused, because each preview
+costs a counted message.
+Considered: a separate route for the button.
+
+**86. One message at a time per conversation.** The second gets "I'm still working on your last message".
+Why: two turns at once would mix up the history. Two yeses at once are also stopped by the one-time id (20).
+Considered: a queue.
+
+**87. A turn has limits: 8 tool calls, 1,024 tokens per answer, 40,000 tokens and 100 seconds in total, 15 seconds per tool.**
+At 8 calls the model may still answer once, without tools. A turn runs on when the browser disconnects, and is saved.
+Considered: stopping without an answer; cancelling the turn (an order could be half done from the user's view).
+
+**88. No test calls a real model.** The tests play a script. `scripts/live_chat.py` has the real conversation.
+Why: tests must give the same result each time, cost nothing, and leave the daily quota alone.
+Considered: recorded answers from the providers.

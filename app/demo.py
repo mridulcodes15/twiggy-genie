@@ -13,7 +13,7 @@ from . import clock
 from .auth import create_token
 from .db import get_db
 from .limits import RateLimit, client_ip
-from .models import ApiToken, CartItem, Confirmation, Order, OrderItem, User
+from .models import ApiToken, CartItem, ChatUsage, Confirmation, Order, OrderItem, StoredConversation, User
 from .schemas import DemoRequest, DemoSession, PresetId, Profile
 
 DEMO_SECONDS = 24 * 60 * 60
@@ -45,7 +45,7 @@ def delete_old_demo_users(db: Session) -> None:
     # Children first, because rows that point at a user stop that user from being deleted.
     their_orders = select(Order.id).where(Order.user_id.in_(old_users))
     db.execute(delete(OrderItem).where(OrderItem.order_id.in_(their_orders)))
-    for table in (Order, CartItem, Confirmation, ApiToken):
+    for table in (Order, CartItem, Confirmation, ApiToken, StoredConversation, ChatUsage):
         db.execute(delete(table).where(table.user_id.in_(old_users)))
     db.execute(delete(User).where(User.id.in_(old_users)))
     db.commit()

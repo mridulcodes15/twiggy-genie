@@ -12,7 +12,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order",
-         "track_order", "cancel_order"}
+         "track_order", "cancel_order", "update_cart"}
 
 
 @pytest.fixture(scope="module")
@@ -186,3 +186,13 @@ def test_users_cannot_reach_each_other(server, new_token):
         await ok(client, "add_to_cart", dish_id="D0001")
         assert "Unknown" in await refused(client, "place_order", confirmation_id=confirmation)
     with_client(server, new_token(), theirs)
+
+
+def test_update_cart_sets_the_quantity_and_zero_removes(server, new_token):
+    async def story(client):
+        await ok(client, "add_to_cart", dish_id="D0001", quantity=3)
+        assert (await ok(client, "update_cart", dish_id="D0001", quantity=2))["items"][0]["quantity"] == 2
+        assert (await ok(client, "update_cart", dish_id="D0001", quantity=0))["items"] == []
+        await refused(client, "update_cart", dish_id="D0001", quantity=1)  # it only changes what is there
+        await refused(client, "update_cart", dish_id="D0001", quantity=-1)
+    with_client(server, new_token(), story)

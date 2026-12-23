@@ -51,6 +51,17 @@ returns a token for 24 hours. At most 20 per hour from one IP address. Older dem
 `PUT /api/me/location` with `{"latitude": 18.52, "longitude": 73.86}` picks the nearest city and makes delivery times more
 exact. `DELETE /api/me/location` removes it. Both are optional.
 
+## Genie
+
+Put a `GROQ_API_KEY` or a `GEMINI_API_KEY` in `.env`, better both. Then watch one real conversation:
+
+```
+python scripts/live_chat.py
+```
+
+The endpoint is `POST /api/chat`. [docs/chat-events.md](docs/chat-events.md) describes what it sends. The free plan of Groq allows
+100 requests per day for each model, and one message needs 3 to 5 of them.
+
 ## Get a test token
 
 `POST /api/eval/token` creates a new user with the profile you send and returns their token. No login needed.

@@ -161,6 +161,8 @@ MAX_QUANTITY = 50  # of one dish in one cart: enough for an office, stops typos 
 DishId = Annotated[str, Field(description="A dish id such as D0001, from get_menu or search_restaurants.")]
 Quantity = Annotated[int, Field(ge=1, le=MAX_QUANTITY)]
 
+NewQuantity = Annotated[int, Field(ge=0, le=MAX_QUANTITY, description="The new quantity. 0 removes the dish.")]
+
 
 class AddToCart(BaseModel):
     dish_id: DishId

@@ -31,5 +31,13 @@ ALLOWED_ORIGINS = split_list(os.getenv("ALLOWED_ORIGINS") or "")
 # How many proxies stand between the internet and this app. Needed to read a caller's real address: see limits.py.
 PROXY_COUNT = int(os.getenv("PROXY_COUNT") or "1")
 
+# The language models, tried in this order. Without a key, that provider is skipped.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY") or ""
+GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b"
+# Asked last. Groq counts every model separately, so it still answers when the first one is used up for today.
+GROQ_SPARE_MODEL = os.getenv("GROQ_SPARE_MODEL") or "openai/gpt-oss-20b"
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or ""
+GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+
 # 1 = real time. 60 = one real second counts as one minute, for demos.
 SIMULATOR_SPEED = float(os.getenv("SIMULATOR_SPEED") or "1")

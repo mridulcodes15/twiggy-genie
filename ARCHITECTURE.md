@@ -1,14 +1,17 @@
 # Architecture
 
 A first version, written from [DECISIONS.md](DECISIONS.md). Numbers in brackets, like (20), are entries there.
-The web app (stage 4) and the evals (stage 5) are not built yet.
+The web app still runs on mock data, and the evals (stage 5) are not built yet.
 
 ## The big picture
 
 ```mermaid
 flowchart LR
     A[AI assistant] -->|/mcp, bearer token| M[MCP tools]
-    W[Web app, stage 4] -->|/mcp, bearer token| M
+    W[Web app] -->|/api/chat| G[Genie]
+    G -->|/mcp, the user's token| M
+    G <--> L[Groq or Gemini]
+    W -->|/api, buttons| R
     H[Any HTTP client] -->|/api, bearer token| R[REST routes]
     M --> F[Shop functions]
     R --> F
@@ -36,7 +39,11 @@ is written once and holds for both (30).
 | `app/demo.py`, `app/limits.py` | Demo sessions, their cleanup, and the limit per IP address |
 | `app/orders.py` | Preview, place, track, cancel |
 | `app/simulator.py`, `app/clock.py` | Order status from the time that has passed |
-| `app/mcp_server.py` | The eight MCP tools |
+| `app/mcp_server.py` | The nine MCP tools |
+| `app/chat.py` | `POST /api/chat`: limits, saved conversations, the event stream |
+| `app/agent.py` | Genie: the tool-calling loop, and the code that orders after a yes |
+| `app/agent_tools.py` | The MCP client, and short wordings of tool results |
+| `app/llm.py` | One adapter each for Groq and Gemini, and the switch between them |
 | `app/schemas.py` | Shapes of all inputs and outputs |
 
 ## The tables
@@ -46,6 +53,8 @@ is written once and holds for both (30).
 - `cart_items`: one row per dish in a user's cart.
 - `confirmations`: one-time ids that allow an order.
 - `orders`, `order_items`: what was bought, with the names and prices of that moment.
+- `conversations`: what Genie remembers, and the preview that waits for a yes. The key is user and conversation id (84).
+- `chat_usage`: how many messages a demo user has sent.
 
 ## How an order happens
 
@@ -82,6 +91,49 @@ sequenceDiagram
 
 If any step refuses, all of it is undone (23).
 
+## Genie, step by step
+
+One message is one **turn**. `chat.py` checks the token and the limits, loads the conversation, and starts the turn.
+
+```mermaid
+flowchart TD
+    A[Message arrives] --> B{Plain yes AND an open preview?}
+    B -- yes --> P[Our code calls place_order]
+    B -- no --> C[Close the preview. Ask the model]
+    C --> D{Does it want tools?}
+    D -- no --> E[Its text is the answer]
+    D -- yes --> F[Call them over MCP]
+    F --> H{Is a new preview open?}
+    H -- no --> C2[Give the model the results] --> D
+    H -- yes --> I[Our code shows the order and asks for the yes]
+    P --> Q{Result}
+    Q -- placed --> R[Done]
+    Q -- above Rs 2,000 --> S[Nothing ordered. Ask a second time]
+    Q -- something changed --> T[Nothing ordered. New preview]
+```
+
+**The model never orders.** Its tools are search, menu, cart, preview, track and cancel. `place_order` is not in its list,
+and a call to it anyway is refused (76). An order needs all of this:
+
+1. A preview was the last thing in this conversation (77). The confirmation id is on the server, and neither the model nor the
+   chat events show it.
+2. The whole message is a plain yes. "Yes but make it two" is not.
+3. Cart, prices, address and location are still what was previewed. `place_order` checks this in the database (19).
+4. Above Rs 2,000: a second preview card and a second plain yes, with a second id (24, 80).
+
+**The loop** is `ask_model()` in `agent.py`. It sends the instructions, the current facts (diet, allergens, city, cart) and
+the recent conversation. It runs the tools that the model asks for, and repeats, for at most 8 tool calls (87).
+
+**The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also
+within a turn (75).
+
+**Injected text** meets three walls. Descriptions never leave the database (6). Tool results are marked as data in the
+instructions. And if a model obeyed one anyway, it has no tool that orders or changes an address.
+
+What only the instructions ask of the model, and no code guarantees: one clarifying question at most, passing the user's price
+limit as `max_total`, naming only real dishes in its own sentences, and respecting an allergen that the user mentions in the
+chat but not in the profile. The preview card is always built from the database.
+
 ## What keeps it safe
 
 | Danger | Protection |
@@ -89,7 +141,8 @@ If any step refuses, all of it is undone (23).
 | Unsafe dish | `dish_allowed()` runs in search, menu, cart, preview and order (1) |
 | Allergen that the data does not cover | Everything is refused (2) |
 | Instructions hidden in descriptions | Descriptions are never returned (6) |
-| A model orders without asking | One-time id, and a second one above Rs 2,000 (24) |
+| Genie orders without asking | The model has no such tool; our code needs a plain yes (76) |
+| Another MCP client orders without asking | Only the one-time ids, see "Known limits" (24) |
 | Two calls at once | Atomic claim and per-user lock (20, 21) |
 | Another user's data | The user comes only from the token; other ids look like they do not exist (25, 31) |
 | A changed delivery address | There is no input for it (26) |
@@ -102,7 +155,11 @@ If any step refuses, all of it is undone (23).
 
 ## Known limits
 
-- The server cannot see whether a person really said yes. The web app must enforce that (24).
+- **Other MCP clients are protected only by the confirmation id.** The rule about a real yes lives in Genie. Somebody who
+  connects another assistant to `/mcp` gets a server that insists on preview, then order, and on two ids above Rs 2,000. It cannot
+  see whether a person was asked: that assistant could call both tools by itself (24).
+- On the free plans Genie can handle only a few dozen messages per day, for all users together (73).
+- The limit per IP address is counted in memory: a restart resets it (60).
 - Without a shared location, delivery time starts at the city centre (11, 66).
 - A misspelled dish name finds nothing (8).
 - Tables are created at startup, but never changed. A later change to a table needs a migration tool or a new database.

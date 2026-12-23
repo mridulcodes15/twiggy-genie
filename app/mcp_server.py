@@ -21,7 +21,7 @@ from .auth import user_from_token
 from .db import SessionLocal
 from .models import User
 from .schemas import (CartResponse, Cuisine, DishId, DishName, MaxEta, MaxPrice, MaxTotal, MenuResponse, MinRating,
-                      OrderId, OrderOut, PlaceOrderResponse, PreviewResponse, Quantity, SearchFilters,
+                      NewQuantity, OrderId, OrderOut, PlaceOrderResponse, PreviewResponse, Quantity, SearchFilters,
                       SearchResponse, VegOnly)
 from .settings import ALLOWED_ORIGINS
 
@@ -95,6 +95,13 @@ def add_to_cart(dish_id: DishId, quantity: Quantity = 1) -> CartResponse:
     Refused if the dish breaks the user's diet or contains their allergen."""
     with _shop() as (db, user):
         return cart.add_to_cart(db, user, dish_id, quantity)
+
+
+@mcp.tool()
+def update_cart(dish_id: DishId, quantity: NewQuantity) -> CartResponse:
+    """Set the quantity of a dish that is already in the cart. 0 removes it."""
+    with _shop() as (db, user):
+        return cart.update_cart(db, user, dish_id, quantity)
 
 
 @mcp.tool()

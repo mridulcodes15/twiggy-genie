@@ -1,4 +1,4 @@
-"""Limits how often one caller may do something. The chat endpoint will use the same class."""
+"""Limits how often one caller may do something. Used for demo sessions and chat messages."""
 import threading
 from collections import deque
 
