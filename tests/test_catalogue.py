@@ -115,13 +115,68 @@ def test_dish_name_matches_whole_words_only(client, login):
     assert client.get(URL, headers=login(), params={"dish": ""}).status_code == 422
 
 
-def test_other_searches_list_the_three_best_by_rating_and_time(client, login):
+def test_other_searches_list_the_three_best_names_with_their_options(client, login):
     headers = login("veg", ["peanut"])
-    found = search(client, headers, max_price=400)
-    for r in found:
+    for r in search(client, headers, max_price=400):
         allowed = [d for d in menu(client, headers, r["id"])["dishes"] if d["allowed"] and d["price"] <= 400]
-        value = [d["rating"] - d["eta_minutes"] / 100 for d in r["dishes"]]
-        assert value == pytest.approx(sorted((d["rating"] - d["eta_minutes"] / 100 for d in allowed), reverse=True)[:3])
+        names = list(dict.fromkeys(d["name"] for d in r["dishes"]))
+        assert len(names) == min(3, len({d["name"] for d in allowed}))
+        assert {d["id"] for d in r["dishes"]} == {d["id"] for d in allowed if d["name"] in names}  # every option is there
+        value = {}  # of the default option: the cheapest, then the quickest
+        for d in sorted(allowed, key=lambda d: (d["price"], d["prep_minutes"], -d["rating"])):
+            value.setdefault(d["name"], worth(d["rating"], d["eta_minutes"]))
+        assert [value[name] for name in names] == pytest.approx(sorted(value.values(), reverse=True)[:3])
+
+
+def different(dishes):
+    return len({d["name"].split(" (")[0] for d in dishes if d["allowed"]})
+
+
+def test_restaurants_with_the_most_choice_come_first(client, login):
+    me = login("jain", city="Pune")
+    found = search(client, me)
+    assert [r["choice"] for r in found] == [different(menu(client, me, r["id"])["dishes"]) for r in found]
+    order = [(r["choice"], worth(r["rating"], r["eta_minutes"])) for r in found]
+    assert order == sorted(order, reverse=True) and order[0][0] >= 4
+
+
+@pytest.mark.parametrize("diet, allergens, city", [("veg", [], "Mumbai"), ("jain", [], "Pune"), ("jain", ["dairy"], "Delhi")])
+def test_a_restaurant_with_one_possible_dish_is_not_offered(client, login, diet, allergens, city):
+    me = login(diet, allergens, city)
+    found = {r["id"]: r for r in search(client, me)}
+    assert found and all(r["choice"] >= 2 for r in found.values())
+    left_out = [r["id"] for r in RESTAURANTS if r["city"] == city and r["is_open"] and r["id"] not in found]
+    assert left_out and all(different(menu(client, me, place)["dishes"]) < 2 for place in left_out)
+
+
+def test_but_it_is_found_if_the_user_asks_for_it(client, login):
+    me = login("veg", city="Mumbai")  # seafood places have one veg dish
+    seafood = search(client, me, cuisine="Seafood")
+    assert seafood and all(r["choice"] == 1 for r in seafood)
+    assert search(client, me, restaurant_id=seafood[0]["id"])
+    assert search(client, me, dish=seafood[0]["dishes"][0]["name"].split(" (")[0])
+
+
+def test_little_choice_is_better_than_nothing(client, login):
+    me = login("jain", ["dairy", "gluten", "peanut", "tree_nut"], "Pune")
+    found = search(client, me)
+    assert found
+    if all(r["choice"] < 2 for r in found):
+        assert found[0]["dishes"]
+
+
+def test_no_dish_id_is_ever_listed_twice(client, login):
+    """The data has many dishes with the same name in one restaurant, but each id only once."""
+    me = login("nonveg")
+    seen = []
+    for r in RESTAURANTS:
+        dishes = menu(client, me, r["id"])["dishes"]
+        seen += [d["id"] for d in dishes]
+        assert len({d["name"] for d in dishes}) < len(dishes)
+    assert len(seen) == len(set(seen)) == 3000
+    for r in search(client, me) + search(client, me, dish="dosa"):
+        ids = [d["id"] for d in r["dishes"]]
+        assert len(ids) == len(set(ids))
 
 
 def test_a_quick_dish_beats_a_slightly_better_slow_one():

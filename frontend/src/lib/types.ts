@@ -44,6 +44,7 @@ export type SearchResponse = {
 export type CartLine = {
   dish_id: string;
   name: string;
+  option: string | null; // "₹272, 16 min": the restaurant has more dishes with this name
   veg_type: VegType;
   jain_friendly: boolean;
   allergens: string[];
@@ -78,6 +79,7 @@ export type Order = {
   id: number;
   status: OrderStep | "CANCELLED";
   restaurant_name: string;
+  items: { dish_id: string; name: string; quantity: number }[];
   total: number;
   minutes_left: number;
   can_cancel: boolean;

@@ -131,3 +131,18 @@ def test_carts_are_private(client, login):
     assert view(client, other)["items"] == []
     assert client.delete(f"{ITEMS}/D0001", headers=other).status_code == 404
     assert view(client, me)["total"] == 343
+
+
+def test_lines_with_the_same_name_say_which_option_they_are(client, login):
+    me = login("jain", city="Pune")
+    add(client, me, "D2208")
+    add(client, me, "D2208")  # the same id again is the same line
+    lines = add(client, me, "D2205").json()["items"]
+    assert [(line["dish_id"], line["name"], line["quantity"]) for line in lines] == [("D2208", "Jeera Rice", 2), ("D2205", "Jeera Rice", 1)]
+    assert lines[0]["option"].startswith("₹272, ") and lines[1]["option"].startswith("₹341, ")
+    client.delete("/api/cart/items/D2208", headers=me)
+    assert client.get("/api/cart", headers=me).json()["items"][0]["option"] == lines[1]["option"]  # also when it is alone
+
+
+def test_a_dish_with_its_own_name_has_no_option(client, login):
+    assert add(client, login("jain", city="Pune"), "D2225").json()["items"][0]["option"] is None

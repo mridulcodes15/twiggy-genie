@@ -456,7 +456,8 @@ def test_spicy_under_400_acts(client, talk, login, model):
     found = preview["cart"]["items"][0]
     assert preview["cart"]["items"][0]["spice_level"] >= 4 and preview["cart"]["total"] <= 400
     assert events.text.startswith(f"My pick: {found['name']}, spicy and rated {found['rating']}. "
-                                  "One portion, as you didn't say how many.\n1 x ")  # the assumption, then the facts
+                                  "One portion, as you didn't say how many.")  # the assumption, then the facts
+    assert "\n1 x " in events.text
     assert events.text.count("?") == 1  # only "Shall I place this order?"
 
 
@@ -686,6 +687,62 @@ def test_a_long_wait_is_said_with_something_quicker(client, talk, login):
     with_limit = talk(me, "in 100 minutes is fine", [("search_restaurants", {"spice_max": 1, "max_eta_minutes": 100})],
                       [set_cart(**{slow["id"]: 2})])
     assert "long wait" not in with_limit.text
+
+
+def test_a_shared_location_far_out_still_gets_a_close_restaurant(client, talk, login):
+    """10 km outside the centre many places take over an hour. Without a time limit, Genie picks a closer one."""
+    me = login("veg", city="Mumbai")
+    client.put("/api/me/location", headers=me, json={"latitude": 19.166, "longitude": 72.878})
+    events = talk(me, "something spicy", SPICY, take_first)
+    found = events.all("tool_end")[0]["details"]["output"]["restaurants"]
+    assert max(d["eta_minutes"] for r in found for d in r["dishes"]) > 60
+    quickest = min(r["eta_minutes"] for r in found)
+    assert events.all("preview")[0]["cart"]["eta_minutes"] <= quickest + 10
+
+
+def test_same_named_dishes_are_one_dish_with_options(client, talk, login, model, shop):
+    me = login("jain", city="Pune")
+    search = [("search_restaurants", {"dish": "jeera rice", "restaurant_id": "R089"})]
+    events = talk(me, "jeera rice", search, take_first)
+    result = json.loads(model.seen[-1])[-1]["content"]
+    assert len(re.findall(r"Jeera Rice ₹", result)) == 1  # one line, with the other id in it
+    assert re.search(r"^D2208 Jeera Rice ₹272 .*; or D2205 ₹341 .*min", result, re.MULTILINE)
+    line = events.all("preview")[0]["cart"]["items"][0]
+    assert line["dish_id"] == "D2208"  # the cheaper one is the default
+    assert re.fullmatch(r"₹272, \d+ min(, .+)?", line["option"])
+    assert "You can also have it" not in events.text  # the other one costs more and takes longer
+    assert f"1 x Jeera Rice ({line['option']}) from Spice Express 89" in events.text
+
+
+def test_a_quicker_option_is_mentioned(talk, login):
+    search = [("search_restaurants", {"dish": "idli sambar large", "restaurant_id": "R071"})]
+    events = talk(login("jain", city="Pune"), "a large idli sambar", search, take_first)
+    assert events.all("preview")[0]["cart"]["total"] == 272
+    assert re.search(r"You can also have it for ₹409 in \d+ minutes, not spicy\.", events.text)
+
+
+def test_a_model_that_keeps_looking_for_something_spicier_is_stopped(talk, login, model):
+    events = talk(login("jain", city="Pune"), "something spicy", SPICY, [("get_menu", {"restaurant_id": "R089"})],
+                  lambda messages: [set_cart(**{re.search(r"set_cart with (D\d+)", messages[-1]["content"])[1]: 1})])
+    assert len(events.all("preview")) == 1 and "The spiciest I can offer" in events.text
+
+
+def test_a_swap_does_not_offer_the_same_name_again(talk, login, shop, model):
+    me = login("jain", city="Pune")
+    shop.add(me, "D2208")
+    talk(me, "swap it", [("search_restaurants", {})], "Hm.")
+    assert "Jeera Rice ₹" not in json.loads(model.seen[-1])[-1]["content"]
+    talk(me, "swap it for the quicker one", [("search_restaurants", {"dish": "jeera rice"})], "Hm.")
+    assert "D2205" in json.loads(model.seen[-1])[-1]["content"]
+
+
+def test_check_my_order_with_an_empty_cart_shows_the_latest_order(talk, login, shop):
+    me = login()
+    shop.add(me, "D0001")
+    talk(me, "check my order")
+    talk(me, "yes")
+    events = talk(me, "check my order")
+    assert events.all("order")[0]["status"] == "PLACED" and "latest order" in events.text
 
 
 def test_the_first_dish_offered_is_quick(talk, login):

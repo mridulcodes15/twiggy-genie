@@ -36,6 +36,7 @@ export function OrderCard({ order, genie }: { order: Order; genie: Genie }) {
           <p>
             {order.restaurant_name} · Order {order.id}
           </p>
+          <p>{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
         </div>
         {!cancelled && step < lastStep && (
           <p className={styles.eta}>
@@ -74,6 +75,9 @@ export function OrderCard({ order, genie }: { order: Order; genie: Genie }) {
         <button className={styles.cancel} onClick={() => genie.cancelOrder(order.id)} disabled={genie.busy}>
           Cancel order
         </button>
+      )}
+      {["PREPARING", "OUT_FOR_DELIVERY"].includes(order.status) && (
+        <p className={styles.tooLate}>The kitchen has started, so this can't be cancelled any more.</p>
       )}
     </section>
   );

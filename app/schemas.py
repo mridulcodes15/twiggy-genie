@@ -177,7 +177,9 @@ class SearchResult(RestaurantOut):
     matching_dishes: int  # dishes that fit the filters AND are safe for this user
     price_from: int  # cheapest matching dish
     eta_minutes: int  # quickest matching dish + travel
-    dishes: list[MenuDish]  # all matching ones for a dish name or one restaurant, otherwise the best three by rating and time
+    choice: int  # how many different dishes this user can have here. Sizes and options of one dish count once.
+    dishes: list[MenuDish]  # all matching ones for a dish name or one restaurant, otherwise the best three names by
+    # rating and time. The same name can appear more than once: options with another price, time or spice level.
 
 
 class SearchResponse(BaseModel):
@@ -217,6 +219,7 @@ class ChangeQuantity(BaseModel):
 class CartLine(BaseModel):
     dish_id: str
     name: str
+    option: str | None  # "₹272, 16 min", if this restaurant has several dishes with this name
     veg_type: VegType
     jain_friendly: bool
     allergens: list[AllergenTag]

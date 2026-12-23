@@ -45,7 +45,7 @@ export function LocationPicker({ genie, withCities = false }: Props) {
   }
 
   async function remove() {
-    setMessage((await genie.removeLocation()) ?? "Location removed. Times are now from the city centre.");
+    setMessage((await genie.removeLocation()) ?? "");
   }
 
   return (
@@ -74,7 +74,7 @@ export function LocationPicker({ genie, withCities = false }: Props) {
         )}
       </div>
       <p className={styles.message} role="status">
-        {message}
+        {message || (!located && `Delivery times are measured from the centre of ${user.city}.`)}
       </p>
       {withCities && choosing && (
         <div className={styles.cities} role="group" aria-label="Pick your city">

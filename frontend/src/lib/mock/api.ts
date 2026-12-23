@@ -26,7 +26,7 @@ function setCart(place: Restaurant, quantities: [string, number][]): Cart {
   if (wanted.length === 0) return (cart = EMPTY_CART);
   const items = wanted.map(([id, quantity]) => {
     const dish = findDish(id);
-    return { ...dish, dish_id: id, unit_price: dish.price, quantity, line_total: dish.price * quantity, problem: null };
+    return { ...dish, dish_id: id, unit_price: dish.price, quantity, option: null, line_total: dish.price * quantity, problem: null };
   });
   return (cart = {
     restaurant: place, items, problems: [],
@@ -98,7 +98,7 @@ async function answer(message: string, emit: Emit) {
       return say("That's a big one. Nothing is ordered yet. Are you sure? Say yes once more.");
     }
     const { restaurant, total } = cart;
-    order = { id: 1024, status: "PLACED", restaurant_name: restaurant.name, total, minutes_left: cart.eta_minutes!, can_cancel: true, placedAt: Date.now() };
+    order = { id: 1024, status: "PLACED", restaurant_name: restaurant.name, items: cart.items, total, minutes_left: cart.eta_minutes!, can_cancel: true, placedAt: Date.now() };
     await tool("place_order", "Sending your order", "Order 1024 is placed", {}, { placed: true });
     await emit({ event: "order", data: orderNow() });
     cart = EMPTY_CART;

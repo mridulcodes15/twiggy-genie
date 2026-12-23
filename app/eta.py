@@ -1,14 +1,14 @@
 """Delivery time = prep time + travel time.
 
 Travel is measured from the user's location if they shared one, and from the city centre if not.
-The numbers here are our own estimates; the dataset does not define them.
+The numbers here are our own estimates; the dataset does not define them. DECISIONS.md 116 shows how they were chosen.
 """
 import math
 
 from .models import Restaurant
 
 ROAD_FACTOR = 1.3  # roads are longer than a straight line
-SPEED_KMPH = 20  # a scooter in city traffic
+SPEED_KMPH = 25  # a scooter in city traffic, signals included
 EARTH_RADIUS_KM = 6371
 
 CITY_CENTRES = {  # (lat, lng)
@@ -20,7 +20,7 @@ CITY_CENTRES = {  # (lat, lng)
     "Chennai": (13.0827, 80.2707),
 }
 
-MAX_CITY_DISTANCE_KM = 25  # further from the centre than this counts as outside the city
+MAX_CITY_DISTANCE_KM = 20  # further from the centre than this, almost nothing could arrive within the hour
 
 CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "new delhi": "Delhi", "madras": "Chennai",
                 "poona": "Pune"}

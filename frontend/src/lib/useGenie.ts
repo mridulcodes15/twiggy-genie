@@ -184,7 +184,9 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
       }
       case "tool_end": {
         const id = `${turn.activityId}-${data.id}`;
-        const heldBack = !data.ok || "refused_dish" in data.details.output && data.details.output.refused_dish !== null;
+        // No green tick for a search that found nothing.
+        const found = (data.details.output as Partial<SearchResponse>).restaurants;
+        const heldBack = !data.ok || found?.length === 0;
         const change = { summary: data.summary, details: data.details, status: heldBack ? "refused" : "done" } as const;
         changeSteps(turn.activityId!, (steps) => steps.map((step) => (step.id === id ? { ...step, ...change } : step)));
         if (data.ok) readResult(data.tool, data.details, id, turn);
@@ -309,7 +311,7 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
     const line = cart.items.find((item) => item.dish_id === dishId)!;
     await tryChange(() => api.removeDish(dishId));
     const undo = () => void tryChange(() => api.addDish(dishId, line.quantity));
-    setToast({ id: newId(), text: `Removed ${line.name}`, undo });
+    setToast({ id: newId(), text: `Removed ${[line.name, line.option].filter(Boolean).join(", ")}`, undo });
   }
 
   /** The menu needs no AI, so this costs none of the free messages. */

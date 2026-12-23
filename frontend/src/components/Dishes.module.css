@@ -22,24 +22,13 @@
 }
 
 /* On a phone the picture is on the left, so three dishes fit on the screen. */
-.card,
-.blocked {
+.card {
   display: grid;
   grid-template-columns: 116px 1fr;
   overflow: hidden;
   border-radius: var(--round);
   background: var(--paper);
   box-shadow: var(--shadow);
-}
-
-.blocked {
-  background: #f6eddb;
-  box-shadow: none;
-}
-
-.blocked .art {
-  filter: grayscale(0.85);
-  opacity: 0.6;
 }
 
 .art {
@@ -58,8 +47,12 @@
 }
 
 .info small {
-  color: var(--ink-soft);
-  font: 500 15px var(--body);
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--brinjal-soft);
+  color: var(--brinjal);
+  font: 650 15px var(--body);
+  white-space: nowrap;
 }
 
 .facts {
@@ -67,7 +60,7 @@
   font-size: 15px;
 }
 
-.facts > span::before {
+.facts > span + span::before {
   content: "· ";
 }
 
@@ -101,11 +94,81 @@
   transform: scale(0.94);
 }
 
-.reason {
-  color: var(--stop);
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+}
+
+.options label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 2px solid var(--sand);
+  border-radius: 12px;
   font-size: 15px;
-  font-weight: 650;
-  line-height: 1.25;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.options label:has(:checked) {
+  border-color: var(--brinjal);
+  background: var(--brinjal-soft);
+}
+
+.options label:has(:focus-visible) {
+  outline: 3px solid var(--brinjal);
+  outline-offset: 2px;
+}
+
+/* The whole label is the button; the round dot would only take space. */
+.options input {
+  position: absolute;
+  opacity: 0;
+}
+
+.nothing {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.hidden {
+  margin-top: 14px;
+  color: var(--ink-soft);
+}
+
+.hidden summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.hidden summary::-webkit-details-marker {
+  display: none;
+}
+
+.hidden[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.hidden li {
+  display: grid;
+  gap: 0 14px;
+  padding: 9px 0;
+  border-top: 2px dashed var(--sand);
+}
+
+.hidden strong {
+  color: var(--ink);
 }
 
 /* Skeletons */
@@ -132,13 +195,16 @@
 }
 
 @media (min-width: 640px) {
+  .hidden li {
+    grid-template-columns: 2fr 3fr;
+  }
+
   .grid {
     grid-template-columns: 1fr 1fr;
     gap: 14px;
   }
 
-  .card,
-  .blocked {
+  .card {
     grid-template: auto 1fr / 1fr;
   }
 

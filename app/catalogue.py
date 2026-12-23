@@ -19,13 +19,41 @@ from .rules import dish_allowed, unknown_allergens
 from .schemas import MenuDish, MenuFilters, MenuResponse, RestaurantOut, SearchFilters, SearchResponse, SearchResult
 
 DISHES_PER_RESTAURANT = 3  # examples in a search without a dish name. The menu has them all.
+MIN_CHOICE = 2  # different dishes. A restaurant with less for this user is not offered, unless they asked for it.
 SPICE_WORDS = ("not spicy", "mild", "medium spicy", "medium spicy", "spicy", "very spicy")  # for the levels 0 to 5
 MEDIUM = 2  # offered to someone who wanted it spicy, if there is nothing spicier. Mild would be no answer.
 
 
 def worth(rating: float, minutes: int) -> float:
-    """For ranking: ten more minutes cost a tenth of a star. So 4.6 stars in 40 minutes beat 4.9 stars in 93."""
-    return rating - minutes / 100
+    """For ranking: five more minutes cost a tenth of a star. So 4.6 stars in 30 minutes beat 4.9 stars in 50."""
+    return rating - minutes / 50
+
+
+def base_name(name: str) -> str:
+    """'Idli Sambar (Large)' -> 'Idli Sambar'"""
+    return name.split(" (")[0]
+
+
+def by_name(dishes: list) -> list[list]:
+    """The data has several dishes with the same name in one restaurant, with another price, time or spice level.
+    For people they are one dish with options. The first of each group is the default: the cheapest, then the quickest."""
+    groups = {}
+    for dish in sorted(dishes, key=lambda d: (d.price, d.prep_minutes, -d.rating, d.id)):
+        groups.setdefault(dish.name, []).append(dish)
+    return list(groups.values())
+
+
+def option_label(dish: Dish, travel: int | None) -> str | None:
+    """'₹272, 16 min' tells same-named dishes apart. None if this restaurant has only one dish with the name."""
+    group = [d for d in dish.restaurant.dishes if d.name == dish.name]
+    if len(group) == 1:
+        return None
+    parts = [f"₹{dish.price}"]
+    if travel is not None:
+        parts.append(f"{dish.prep_minutes + travel} min")
+    if len({SPICE_WORDS[d.spice_level] for d in group}) > 1:
+        parts.append(SPICE_WORDS[dish.spice_level])
+    return ", ".join(parts)
 
 
 @dataclass
@@ -34,6 +62,7 @@ class Match:
     restaurant: Restaurant
     travel: int  # minutes
     dishes: list[Dish]
+    choice: int  # how many different dishes this user can have here at all. Sizes and options count once.
 
 
 def find_matches(db: Session, user: User, filters: SearchFilters) -> list[Match]:
@@ -58,12 +87,16 @@ def find_matches(db: Session, user: User, filters: SearchFilters) -> list[Match]
         travel = travel_minutes(restaurant, city, user.location)
         dishes = [d for d in restaurant.dishes if _dish_matches(d, user, filters, travel)]
         if dishes:
-            matches.append(Match(restaurant, travel, dishes))
-    return matches
+            choice = len({base_name(d.name) for d in restaurant.dishes if dish_allowed(d, user).allowed})
+            matches.append(Match(restaurant, travel, dishes, choice))
+    if filters.dish or filters.cuisine or filters.restaurant_id:
+        return matches  # they asked for exactly this
+    return [match for match in matches if match.choice >= MIN_CHOICE] or matches  # better little than nothing
 
 
 def search_restaurants(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
-    """Open restaurants in the user's city with at least one dish that passes every filter and is safe."""
+    """Open restaurants in the user's city with at least one dish that passes every filter and is safe.
+    Those where the user can have the most different dishes come first, then the best by rating and delivery time."""
     if find_city(user.city) is None:
         return SearchResponse(restaurants=[], note=f"We do not deliver in {user.city} yet.")
     if unknown := unknown_allergens(user):
@@ -78,9 +111,10 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
             matching_dishes=len(match.dishes),
             price_from=min(d.price for d in match.dishes),
             eta_minutes=min(d.prep_minutes for d in match.dishes) + match.travel,
+            choice=match.choice,
             dishes=[_menu_dish(d, user, match.travel) for d in shown],
         ))
-    results.sort(key=lambda r: (-r.rating, r.eta_minutes))  # best rated first, then quickest
+    results.sort(key=lambda r: (-r.choice, -worth(r.rating, r.eta_minutes)))
     return SearchResponse(restaurants=results) if results else _why_nothing(db, user, filters)
 
 
@@ -121,8 +155,9 @@ def _spiciest(db: Session, user: User, filters: SearchFilters) -> int:
 
 
 def _best(dishes: list[Dish]) -> list[Dish]:
-    """Of one restaurant, so the way to the user is the same for all of them."""
-    return sorted(dishes, key=lambda d: (-worth(d.rating, d.prep_minutes), d.price, d.id))[:DISHES_PER_RESTAURANT]
+    """Of one restaurant, so the way to the user is the same for all of them. Each comes with all its options."""
+    groups = sorted(by_name(dishes), key=lambda group: -worth(group[0].rating, group[0].prep_minutes))
+    return [dish for group in groups[:DISHES_PER_RESTAURANT] for dish in group]
 
 
 def _spice_fits(dish: Dish, filters: SearchFilters | MenuFilters) -> bool:

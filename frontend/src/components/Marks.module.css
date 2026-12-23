@@ -30,7 +30,6 @@
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.5;
-  white-space: nowrap;
 }
 
 .jain {
@@ -47,4 +46,9 @@
   font-weight: 600;
   font-size: 14px;
   color: var(--ink-soft);
+}
+
+.long {
+  color: var(--stop);
+  font-weight: 700;
 }

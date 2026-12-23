@@ -7,7 +7,7 @@ import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
 import { CountUp } from "./CountUp";
 import { Icon } from "./Icons";
-import { Marks, Spice } from "./Marks";
+import { Marks, Minutes, Spice } from "./Marks";
 import { usePulse } from "./usePulse";
 import styles from "./CartPanel.module.css";
 
@@ -57,7 +57,7 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
               <p key={text} className={styles.reason}>{text}</p>
             ))}
             <p className={styles.eta}>
-              <Icon name="clock" size={19} /> {cart.eta_minutes === null ? "No delivery to you" : `About ${cart.eta_minutes} min`}
+              <Icon name="clock" size={19} /> <Minutes value={cart.eta_minutes} />
             </p>
             <p className={styles.total}>
               Total{" "}
@@ -77,6 +77,7 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
 
 function Line({ line, genie }: { line: CartLine; genie: Genie }) {
   const { name } = splitName(line.name);
+  const fullName = [line.name, line.option].filter(Boolean).join(", "); // two lines can have the same name
   const change = (by: number) => genie.setQuantity(line.dish_id, line.quantity + by);
   return (
     <div className={styles.line}>
@@ -85,19 +86,20 @@ function Line({ line, genie }: { line: CartLine; genie: Genie }) {
       </span>
       <div className={styles.what}>
         <h3>{line.name}</h3>
+        {line.option && <p className={styles.option}>{line.option}</p>}
         <Marks dish={line} />
-        <Spice level={line.spice_level} />
+        {!line.option && <Spice level={line.spice_level} />}
         {line.problem && <p className={styles.reason}>{line.problem} Please take it out.</p>}
       </div>
       <button
         className={styles.remove}
         onClick={() => genie.removeDish(line.dish_id)}
         disabled={genie.changing}
-        aria-label={`Remove ${name}`}
+        aria-label={`Remove ${fullName}`}
       >
         <Icon name="bin" size={20} />
       </button>
-      <div className={styles.stepper} role="group" aria-label={`How many ${name}`}>
+      <div className={styles.stepper} role="group" aria-label={`How many ${fullName}`}>
         <button onClick={() => change(-1)} disabled={line.quantity === 1 || genie.changing} aria-label="One less">
           <Icon name="minus" size={20} />
         </button>

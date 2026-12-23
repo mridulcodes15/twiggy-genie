@@ -65,7 +65,7 @@ export function BottomBar({ genie, onCart, onOrder }: { genie: Genie; onCart: ()
     <nav className={styles.bottom} aria-label="Cart and order">
       <button className={count ? styles.cartFull : styles.cartEmpty} onClick={onCart} data-cart-target ref={cart}>
         <Icon name="bag" />
-        {count ? `${count} ${count === 1 ? "dish" : "dishes"}` : "Cart is empty"}
+        {count ? `${count} ${count === 1 ? "item" : "items"}` : "Cart is empty"}
         {count > 0 && (
           <strong>
             <CountUp from={0} value={genie.cart.total} />

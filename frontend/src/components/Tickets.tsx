@@ -8,7 +8,7 @@ import { rupees } from "@/lib/labels";
 import type { ChatItem } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { Icon } from "./Icons";
-import { DietMark } from "./Marks";
+import { DietMark, Minutes } from "./Marks";
 import styles from "./Tickets.module.css";
 
 const enter = {
@@ -24,7 +24,7 @@ const writeInstead = () => document.getElementById("message")?.focus();
 export function PreviewTicket({ item, genie }: Props) {
   const { preview, status } = item;
   const { cart } = preview;
-  if (status === "old") return <p className={styles.old}>An earlier version of your order</p>;
+  if (status === "old") return <p className={styles.old}>Not ordered. This preview is closed.</p>;
 
   return (
     <motion.section className={styles.ticket} aria-label="Check your order" {...enter}>
@@ -41,6 +41,7 @@ export function PreviewTicket({ item, genie }: Props) {
             <b className="numbers">{line.quantity} ×</b>
             <span>
               {line.name} <DietMark type={line.veg_type} withLabel={false} />
+              {line.option && <small>{line.option}</small>}
             </span>
             <span className="numbers">{rupees(line.line_total)}</span>
           </li>
@@ -56,7 +57,7 @@ export function PreviewTicket({ item, genie }: Props) {
         </div>
         <div>
           <dt>At your door in</dt>
-          <dd>{cart.eta_minutes} min</dd>
+          <dd><Minutes value={cart.eta_minutes} /></dd>
         </div>
       </dl>
 

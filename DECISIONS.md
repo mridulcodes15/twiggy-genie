@@ -49,7 +49,7 @@ Considered: comparing the hours with the real clock.
 
 ## Delivery time
 
-**11. Time = cooking + distance from the city centre x 1.3 at 20 km/h.** (Since 66: from the user, if they shared a location.)
+**11. Time = cooking + distance from the city centre x 1.3 at 20 km/h.** (Since 66: from the user, if they shared a location. Since 116: at 25 km/h.)
 Why: users have a city but no coordinates, and the dataset gives no speed. These are our own estimates.
 Considered: looking addresses up on a map service (needs a key and a network call, and test users have no address).
 
@@ -319,7 +319,7 @@ counts as before. The delivery address still comes only from the profile.
 Why: a permission question on page load is refused by most people, and nobody should have to share this to order food.
 Considered: asking at sign-up; using it as the delivery address (it is a point on a map, not a door).
 
-**67. The nearest of our six cities is found by distance alone.** Further than 25 km from its centre means "we don't
+**67. The nearest of our six cities is found by distance alone.** (Since 116: 20 km, not 25.) Further than 25 km from its centre means "we don't
 deliver there yet".
 Why: no map service, no key, and nobody else learns where the user is. All restaurants are within 12.1 km of their
 centre, and 25 km still includes Hinjawadi and Navi Mumbai.
@@ -579,7 +579,7 @@ Why: a list per diet in the browser would be a food rule in the browser (95), an
 no Jain lemon rice, for example. The picture is a dish that the search really finds.
 Side effect: with a peanut allergy "Lemon rice" is no longer a chip. Type it to see a refusal.
 
-**112. Dishes are ranked by rating minus a hundredth of the minutes.** Ten more minutes cost a tenth of a star: 4.6 stars in 40 minutes beat
+**112. Dishes are ranked by rating minus a hundredth of the minutes.** (Since 117: a fiftieth.) Ten more minutes cost a tenth of a star: 4.6 stars in 40 minutes beat
 4.9 stars in 93. The model gets the list in this order and is told to take the first dish that fits.
 Why: the best rated dish alone took 93 minutes. One number is easy to explain and to change.
 Restaurants in the REST and MCP search are still sorted by rating, but the three dishes shown of each use the new order.
@@ -596,3 +596,63 @@ screen readers. Copying the chat gave it twice. Now the copy is there for one se
 
 **115. The empty chat shows its suggestions and restaurants together, and only those of the current city and food rules.**
 Why: after a change of city, the old restaurants stood under the new city's name for a moment, and a tap on one was lost.
+
+## Realistic times, readable menus
+
+**116. Riders make 25 km/h, not 20, and we deliver up to 20 km from a centre, not 25.** Time is still cooking + distance x 1.3 / speed.
+What the data says: cooking takes 10 to 30 minutes, half of the dishes 18 or less. Restaurants are 1.3 to 12.1 km from their centre, half of
+them within 6.7 km. In every city they fill a box of about 9 km around our centre point, so the centres are right.
+From the centre, for all dishes of open restaurants:
+
+| Speed | Middle dish | 25 to 60 minutes | Above 60 | Slowest |
+|---|---|---|---|---|
+| 20 km/h | 44 min | 86% | 8% | 78 min |
+| **25 km/h** | **39 min** | **90%** | **2%** | **68 min** |
+| 30 km/h | 35 min | 88% | under 1% | 62 min |
+
+Why 25: it has the most dishes in the range people expect, and it is a believable average for a scooter with traffic and signals.
+Why 1.3: our estimate that roads are roughly a third longer than the straight line. We kept it: a change would do the same as another speed.
+So 90 minutes and more never came from the centre. They came from users who shared a location far outside it. At 20 km from the centre there is
+still something within the hour in the eight directions we tried. At 25 km there often is not, so there we now say "we don't deliver there yet".
+"Arrives in 30 minutes" works in every city, also for "spicy, under 300, veg, no peanuts" and for Jain users. A test checks it.
+Considered: 30 km/h (optimistic); a shorter way for far restaurants (then the time is no longer cooking + distance).
+
+**117. Ranking weighs time twice as much: five more minutes cost a tenth of a star.** (Before: ten, see 112.)
+Measured with seven wishes in all cities, 10 km outside the centre: the pick takes 32 minutes on average instead of 35, at most 61 instead of 79,
+and the average rating falls only from 4.82 to 4.78. An even stronger weight gains one or two minutes and costs more rating.
+
+**118. Restaurants are ranked by how many different dishes this user can have there. Below 2, a restaurant is not offered.**
+Then by rating and time. Sizes and options of one dish count once, so "only idli, in five sizes" is one dish.
+This hides seafood places from veg users (one veg dish). Biryani, Chinese, Street Food and Seafood have nothing for Jain users anyway.
+Why 2: with one dish there is no choice. With 3, Jain users would lose all North Indian places.
+It does not apply if the user asks for a dish, a cuisine or that restaurant, or if nothing else is left.
+Dishes that Genie picks are still ranked by 117: for one dish it does not matter how long the menu is.
+
+**119. Dishes with the same name in one restaurant are shown as one dish with options.** The data has 739 such groups. They differ in price,
+time, spice and rating, but never in diet or allergens. So all options of a dish are safe, or none.
+The default is the cheapest, then the quickest. Ids are unchanged, and the API still lists every dish.
+Cart lines and previews say which option it is, for example "₹272, 16 min". The spice level is added if the options differ in it.
+Genie names another option only if it is cheaper or quicker. A swap does not offer the same name again, unless the user says "the cheaper one".
+"Large", "Combo" and so on stay separate dishes, with a visible label, because they are different things to eat.
+Checked: no dish id appears twice in the data, a menu, a search or a cart. The database forbids the last one. What looked like
+duplicates were these same-named dishes.
+Considered: one group for all sizes too (up to ten options for one dish are hard to read).
+
+**120. Dishes that the user can't have are folded into one line under the menu**, such as "8 dishes hidden for your diet". A tap shows them with
+the reasons. Replaces the greyed-out cards.
+
+**121. Other things that were correct but confusing.** Fixed:
+- "Dairy" on a dish looked like a feature. Now "Contains dairy".
+- Genie said "medium spicy and rated 4.6", but the cards showed neither. Now they do.
+- The page showed an address while times came from the city centre. Now it says so.
+- A search that found nothing had a green tick.
+- The cancel button just disappeared. Now it says that the kitchen has started.
+- "9 dishes" for nine portions of one dish. Now "9 items".
+- "An earlier version of your order" also stood there after a no. Now "Not ordered. This preview is closed."
+- "Check my order" with an empty cart was an error. Now it shows the order that is on its way.
+- The order card did not say what was ordered.
+- Restaurant cards now show the time, and more than 60 minutes is red with the words "long wait".
+Left as it is: practice mode runs the order faster than its minutes. The bar at the top says that orders are simulated.
+
+**122. After falling back to the spiciest dishes (110), our code accepts no further search in that turn.** It names the dish to take.
+Why: a spare model went on looking and then asked the user, although the prompt says not to.

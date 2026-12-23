@@ -5,12 +5,13 @@ As in catalogue.py, the plain functions do the work and the routes at the bottom
 """
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from .auth import current_user
+from .catalogue import option_label
 from .db import get_db
 from .eta import travel_minutes
-from .models import CartItem, Dish, User
+from .models import CartItem, Dish, Restaurant, User
 from .rules import dish_allowed
 from .schemas import MAX_QUANTITY, AddToCart, CartLine, CartResponse, ChangeQuantity, RestaurantOut
 
@@ -31,7 +32,7 @@ def cart_items(db: Session, user: User) -> list[CartItem]:
     return list(db.scalars(
         select(CartItem)
         .where(CartItem.user_id == user.id)
-        .options(joinedload(CartItem.dish).joinedload(Dish.restaurant))
+        .options(joinedload(CartItem.dish).joinedload(Dish.restaurant).selectinload(Restaurant.dishes))
         .order_by(CartItem.id)
     ))
 
@@ -69,7 +70,7 @@ def view_cart(db: Session, user: User) -> CartResponse:
         if reason:
             problems.append(f"{dish.name} ({dish.id}): {reason}")
         lines.append(CartLine(
-            dish_id=dish.id, name=dish.name, veg_type=dish.veg_type, jain_friendly=dish.jain_friendly,
+            dish_id=dish.id, name=dish.name, option=option_label(dish, travel), veg_type=dish.veg_type, jain_friendly=dish.jain_friendly,
             allergens=dish.allergens, spice_level=dish.spice_level, rating=dish.rating, unit_price=dish.price,
             quantity=item.quantity, line_total=dish.price * item.quantity, problem=reason))
     if not restaurant.is_open:

@@ -156,7 +156,8 @@ time (106).
 **Messages that need no model** (`simple_answer()` in `agent.py`): a plain yes or no to an open preview, "check my order" (99), and a yes or
 no to an open question like "Would you like something else?", which gets three dishes by name (109).
 
-**Which dish comes first** is rating minus a hundredth of the minutes (112). Above 60 minutes, our code names something quicker (113).
+**Which dish comes first** is rating minus a fiftieth of the minutes (117). Same-named dishes are one line with options (119).
+Restaurants come by how many different dishes the user can have there (118). Above 60 minutes, our code names something quicker (113).
 If nothing is spicy enough, the spiciest dishes there are come instead, and Genie says so (110).
 
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also

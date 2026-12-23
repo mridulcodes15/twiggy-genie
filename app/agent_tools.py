@@ -7,8 +7,9 @@ import httpx2
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 
-from .catalogue import worth
+from .catalogue import SPICE_WORDS, by_name, worth
 from .mcp_server import mcp_app
+from .schemas import MenuDish
 
 TOOL_SECONDS = 15
 
@@ -117,10 +118,22 @@ def short_tool(name: str, description: str, schema: dict) -> dict:
             "parameters": {"type": "object", "properties": fields, "required": required}}
 
 
+def with_options(dishes: list[dict]) -> list[dict]:
+    """One entry for each name: the default dish. Under "options" it has the others with that name, each only once if
+    they do not differ in price, time or spice."""
+    result = []
+    for default, *others in by_name([MenuDish(**dish) for dish in dishes]):
+        different = {(d.price, d.eta_minutes, SPICE_WORDS[d.spice_level]): d for d in reversed([default, *others])}
+        options = [d.model_dump() for d in others if d in different.values()]
+        result.append(default.model_dump() | {"options": options})
+    return result
+
+
 def _dish_line(dish: dict) -> str:
     allergens = f" [{', '.join(dish['allergens'])}]" if dish["allergens"] else ""
+    options = "".join(f"; or {d['id']} ₹{d['price']} spice {d['spice_level']}/5 {d['eta_minutes']}min" for d in dish["options"])
     return (f"{dish['id']} {dish['name']} ₹{dish['price']} spice {dish['spice_level']}/5 {dish['rating']}* "
-            f"{dish['eta_minutes']}min{allergens}")
+            f"{dish['eta_minutes']}min{allergens}{options}")
 
 
 def _cart_lines(cart: dict) -> list[str]:
@@ -138,11 +151,12 @@ STATUS_WORDS = {"PLACED": "placed, the restaurant has not accepted it yet", "ACC
 
 
 def ranked(places: list[dict]) -> list[dict]:
-    """Search results with the best dishes first, by rating and delivery time, and the places in the order of their best."""
+    """Search results with the best dishes first, by rating and delivery time, and the places in the order of their best.
+    Same-named dishes are one entry: see with_options()."""
     def rank(dish: dict) -> float:
         return worth(dish["rating"], dish["eta_minutes"])
 
-    places = [place | {"dishes": sorted(place["dishes"], key=rank, reverse=True)} for place in places]
+    places = [place | {"dishes": sorted(with_options(place["dishes"]), key=rank, reverse=True)} for place in places]
     return sorted(places, key=lambda place: rank(place["dishes"][0]), reverse=True)
 
 
@@ -160,7 +174,7 @@ def for_model(name: str, result: ToolResult) -> str:
             lines.append(f"(+{len(places) - MAX_PLACES} places)")
     elif name == "get_menu":
         lines = [data["restaurant"]["name"] + ("" if data["restaurant"]["is_open"] else ", CLOSED")]
-        lines += [_dish_line(dish) for dish in data["dishes"] if dish["allowed"]]
+        lines += [_dish_line(dish) for dish in with_options([d for d in data["dishes"] if d["allowed"]])]
         if blocked := {dish["name"] for dish in data["dishes"] if not dish["allowed"]}:
             lines.append("Not allowed for this user: " + ", ".join(sorted(blocked)))
     elif name == "add_restriction":

@@ -78,7 +78,9 @@ def search_restaurants(dish: DishName | None = None, cuisine: Cuisine | None = N
                        max_eta_minutes: MaxEta | None = None, spice_min: SpiceMin | None = None,
                        spice_max: SpiceMax | None = None, restaurant_id: RestaurantId | None = None) -> SearchResponse:
     """Find dishes that match ALL filters and are safe for the user, at open restaurants in their city.
-    Best rated restaurants first. With `dish` or `restaurant_id` all matching dishes are listed, otherwise the best three of each place, by rating and delivery time."""
+    First come the restaurants with the most different dishes for this user, then the best by rating and delivery time.
+    With `dish` or `restaurant_id` all matching dishes are listed, otherwise the best three of each place.
+    Dishes with the same name are options of one dish, with another price, time or spice level."""
     filters = SearchFilters(dish=dish, cuisine=cuisine, veg=veg, max_price=max_price, min_rating=min_rating,
                             max_eta_minutes=max_eta_minutes, spice_min=spice_min, spice_max=spice_max,
                             restaurant_id=restaurant_id)

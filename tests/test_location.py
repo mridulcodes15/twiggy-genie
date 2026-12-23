@@ -36,7 +36,7 @@ def test_travel_time_with_and_without_location():
     restaurant = Restaurant(city="Pune", lat=18.5204, lng=73.8567)  # in the very centre
     assert travel_minutes(restaurant, "Pune") == 0
     assert travel_minutes(restaurant, "Pune", None) == 0
-    assert travel_minutes(restaurant, "Pune", (18.5704, 73.8567)) == 22  # same sum as in test_eta.py
+    assert travel_minutes(restaurant, "Pune", (18.5704, 73.8567)) == 18  # same sum as in test_eta.py
     assert travel_minutes(restaurant, "Mumbai", (18.5704, 73.8567)) is None  # still only the same city
 
 

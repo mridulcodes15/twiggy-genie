@@ -1,5 +1,5 @@
 /** The safety marks on every dish: veg or not, Jain, allergens. Colour is never the only sign. */
-import { allergenLabel } from "@/lib/labels";
+import { allergenLabel, LONG_WAIT, SPICE_WORDS } from "@/lib/labels";
 import type { MenuDish, VegType } from "@/lib/types";
 import styles from "./Marks.module.css";
 
@@ -25,18 +25,19 @@ export function Marks({ dish }: { dish: Pick<MenuDish, "veg_type" | "jain_friend
     <div className={styles.row}>
       <DietMark type={dish.veg_type} />
       {dish.jain_friendly && <span className={styles.jain}>Jain</span>}
-      {dish.allergens.map((tag) => (
-        <span key={tag} className={styles.allergen}>
-          <span className="sr-only">Contains </span>
-          {allergenLabel(tag)}
-        </span>
-      ))}
+      {dish.allergens.length > 0 && (
+        <span className={styles.allergen}>Contains {dish.allergens.map((tag) => allergenLabel(tag).toLowerCase()).join(", ")}</span>
+      )}
     </div>
   );
 }
 
-/** The same words as Genie uses: see SPICE_WORDS in app/agent.py. */
 export function Spice({ level }: { level: number }) {
-  if (level < 4) return null; // milder food needs no warning
-  return <span className={styles.spice}>{level === 5 ? "Very spicy" : "Spicy"}</span>;
+  return <span className={level >= 4 ? styles.spice : undefined}>{SPICE_WORDS[level]}</span>;
+}
+
+/** A delivery time. A long one stands out, in words and not only in colour. */
+export function Minutes({ value }: { value: number | null }) {
+  if (value === null) return <span>No delivery to you</span>;
+  return value > LONG_WAIT ? <span className={styles.long}>{value} min, long wait</span> : <span>{value} min</span>;
 }

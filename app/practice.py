@@ -47,7 +47,7 @@ UNCLEAR = "Happy to! What are you in the mood for: a dish, or something like spi
 NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "ten": 10}
 SMALL_WORDS = set("a an the some something please i want would like to get me us order add show for with under at in of and "
                   "office home my good best veg food eat dinner lunch hungry nice can you have need".split())
-DISH = re.compile(r"\b(D\d{4}) (.+?) ₹")  # in the tool results: see agent_tools.py
+DISH = re.compile(r"\b(D\d{4}) ([^₹;]+?) ₹")  # in the tool results: see agent_tools.py
 
 
 def _quantity(text: str) -> int:

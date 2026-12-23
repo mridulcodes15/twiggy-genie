@@ -1,17 +1,17 @@
 "use client";
 /** Dishes to choose from, with their safety marks and an Add button. */
-import { useRef } from "react";
-import { rupees, splitName } from "@/lib/labels";
-import type { MenuDish, Restaurant } from "@/lib/types";
+import { useRef, useState } from "react";
+import { byName, rupees, SPICE_WORDS, splitName } from "@/lib/labels";
+import type { MenuDish, Restaurant, User } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
 import { Icon } from "./Icons";
-import { Marks, Spice } from "./Marks";
+import { Marks, Minutes, Spice } from "./Marks";
 import styles from "./Dishes.module.css";
 
 export function DishGrid({ dishes, place, genie }: { dishes: MenuDish[]; place: Restaurant; genie: Genie }) {
-  // Dishes the user can eat come first. The others stay visible, so nobody wonders where they went.
-  const sorted = [...dishes].sort((a, b) => Number(b.allowed) - Number(a.allowed));
+  const available = byName(dishes.filter((dish) => dish.allowed));
+  const blocked = byName(dishes.filter((dish) => !dish.allowed));
   return (
     <section aria-label={`Dishes at ${place.name}`}>
       <header className={styles.place}>
@@ -20,24 +20,51 @@ export function DishGrid({ dishes, place, genie }: { dishes: MenuDish[]; place: 
           {place.cuisine} · {place.rating} ★
         </span>
       </header>
+      {available.length === 0 && <p className={styles.nothing}>Nothing here fits your food rules.</p>}
       <ul className={styles.grid}>
-        {sorted.map((dish) => (
-          <li key={dish.id}>
-            <DishCard dish={dish} place={place} genie={genie} />
+        {available.map((options) => (
+          <li key={options[0].id}>
+            <DishCard options={options} place={place} genie={genie} />
           </li>
         ))}
       </ul>
+      {blocked.length > 0 && <Hidden blocked={blocked} user={genie.user} />}
     </section>
   );
 }
 
-function DishCard({ dish, place, genie }: { dish: MenuDish; place: Restaurant; genie: Genie }) {
+/** What the user can't have: one line, and the reasons after a tap. So nobody wonders where a dish went. */
+function Hidden({ blocked, user }: { blocked: MenuDish[][]; user: User }) {
+  const why = user.allergens.length === 0 ? "diet" : user.diet === "nonveg" ? "allergies" : "food rules";
+  return (
+    <details className={styles.hidden}>
+      <summary>
+        {blocked.length} {blocked.length === 1 ? "dish" : "dishes"} hidden for your {why}
+        <Icon name="down" size={18} />
+      </summary>
+      <ul>
+        {blocked.map(([dish]) => (
+          <li key={dish.id}>
+            <strong>{dish.name}</strong>
+            <span>{dish.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** One dish. If the restaurant has it for several prices or times, these are options to choose from. */
+function DishCard({ options, place, genie }: { options: MenuDish[]; place: Restaurant; genie: Genie }) {
   const art = useRef<HTMLDivElement>(null);
+  const [chosen, setChosen] = useState(options[0].id); // the cheapest one
+  const dish = options.find((option) => option.id === chosen) ?? options[0];
   const { name, variant } = splitName(dish.name);
+  const spiceDiffers = new Set(options.map((option) => SPICE_WORDS[option.spice_level])).size > 1;
   const inCart = genie.cart.items.find((line) => line.dish_id === dish.id)?.quantity;
 
   return (
-    <article className={dish.allowed ? styles.card : styles.blocked}>
+    <article className={styles.card}>
       <div className={styles.art} ref={art}>
         <DishArt name={name} cuisine={place.cuisine} />
       </div>
@@ -46,24 +73,37 @@ function DishCard({ dish, place, genie }: { dish: MenuDish; place: Restaurant; g
           {name} {variant && <small>{variant}</small>}
         </h4>
         <Marks dish={dish} />
+        {options.length > 1 && (
+          <fieldset className={styles.options}>
+            <legend className="sr-only">Options for {dish.name}</legend>
+            {options.map((option) => (
+              <label key={option.id}>
+                <input
+                  type="radio" name={`option-${options[0].id}`} checked={option.id === dish.id}
+                  onChange={() => setChosen(option.id)}
+                />
+                {rupees(option.price)} · {option.eta_minutes} min
+                {spiceDiffers && ` · ${SPICE_WORDS[option.spice_level].toLowerCase()}`}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <p className={styles.facts}>
-          {dish.eta_minutes} min <Spice level={dish.spice_level} />
+          <Minutes value={dish.eta_minutes} /> <span>{dish.rating} ★</span>{" "}
+          {!spiceDiffers && <Spice level={dish.spice_level} />}
         </p>
         <div className={styles.buy}>
           <strong>{rupees(dish.price)}</strong>
-          {dish.allowed && (
-            <button
-              className={styles.add}
-              onClick={() => genie.addDish(dish, place, art.current)}
-              disabled={genie.changing}
-              aria-label={`Add ${dish.name}`}
-            >
-              <Icon name="plus" size={20} />
-              {inCart ? `${inCart} in cart` : "Add"}
-            </button>
-          )}
+          <button
+            className={styles.add}
+            onClick={() => genie.addDish(dish, place, art.current)}
+            disabled={genie.changing}
+            aria-label={`Add ${dish.name}, ${rupees(dish.price)}`}
+          >
+            <Icon name="plus" size={20} />
+            {inCart ? `${inCart} in cart` : "Add"}
+          </button>
         </div>
-        {dish.reason && <p className={styles.reason}>{dish.reason}</p>}
       </div>
     </article>
   );

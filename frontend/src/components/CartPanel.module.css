@@ -59,6 +59,12 @@
   font-size: 19px;
 }
 
+.option {
+  margin-bottom: 5px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
 .reason {
   margin-top: 6px;
   color: var(--stop);

@@ -70,7 +70,7 @@ type Restaurant = { id: string; name: string; city: string; cuisine: string; rat
 
 type Cart = {
   restaurant: Restaurant | null;       // null when the cart is empty
-  items: { dish_id: string; name: string; spice_level: number; unit_price: number; quantity: number;
+  items: { dish_id: string; name: string; option: string | null; spice_level: number; unit_price: number; quantity: number;
            line_total: number; veg_type: string; jain_friendly: boolean; allergens: string[]; rating: number;
            problem: string | null }[];   // why this dish must go
   total: number;                       // whole rupees

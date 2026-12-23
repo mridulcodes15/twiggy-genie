@@ -124,6 +124,11 @@
   }
 }
 
+.tooLate {
+  margin-top: 16px;
+  color: var(--ink-soft);
+}
+
 .cancel {
   min-height: 44px;
   margin-top: 14px;

@@ -5,6 +5,7 @@ import { splitName } from "@/lib/labels";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
 import { LocationPicker } from "./LocationPicker";
+import { Minutes } from "./Marks";
 import styles from "./Welcome.module.css";
 
 const PLACES = 4;
@@ -47,6 +48,7 @@ export function Welcome({ genie }: { genie: Genie }) {
               </span>
               <strong>{place.name}</strong>
               <span>{place.cuisine}</span>
+              <span>from <Minutes value={place.eta_minutes} /></span>
               <span className={styles.rating}>
                 {place.rating} <span aria-hidden="true">★</span>
                 <span className="sr-only">out of 5</span>
