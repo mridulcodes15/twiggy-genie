@@ -111,5 +111,53 @@ def test_dish_name_matches_whole_words_only(client, login):
     assert client.get(URL, headers=login(), params={"dish": ""}).status_code == 422
 
 
-def test_dishes_are_listed_only_when_searching_by_name(client, login):
-    assert all(r["dishes"] == [] for r in search(client, login()))
+def test_other_searches_list_the_three_best_rated_matches(client, login):
+    headers = login("veg", ["peanut"])
+    found = search(client, headers, max_price=400)
+    for r in found:
+        allowed = [d for d in menu(client, headers, r["id"])["dishes"] if d["allowed"] and d["price"] <= 400]
+        assert [d["rating"] for d in r["dishes"]] == sorted((d["rating"] for d in allowed), reverse=True)[:3]
+
+
+def test_an_unsafe_dish_is_not_reported_as_missing(client, login):
+    note = client.get(URL, headers=login("nonveg", ["shellfish"], "Chennai"), params={"dish": "prawn curry"}).json()["note"]
+    assert "shellfish" in note
+
+
+def test_an_unknown_cuisine_is_answered_with_the_known_ones(client, login):
+    note = client.get(URL, headers=login(), params={"cuisine": "Indian"}).json()["note"]
+    assert "no cuisine called Indian" in note and "South Indian" in note
+
+
+# ---------- Spice ----------
+
+def test_spice_filters_in_the_search(client, login):
+    headers = login("veg")
+    for limits in ({"spice_min": 4}, {"spice_max": 1}, {"spice_min": 2, "spice_max": 3}):
+        found = search(client, headers, **limits)
+        assert found
+        for r in found:
+            levels = [d["spice_level"] for d in r["dishes"]]
+            assert levels and all(limits.get("spice_min", 0) <= level <= limits.get("spice_max", 5) for level in levels)
+
+
+def test_spice_works_together_with_the_other_filters(client, login):
+    """The same dish must be spicy AND cheap AND safe, not one dish each."""
+    for r in search(client, login("veg", ["dairy"]), spice_min=4, max_price=400):
+        for d in r["dishes"]:
+            assert d["spice_level"] >= 4 and d["price"] <= 400
+            assert d["veg_type"] == "veg" and "dairy" not in d["allergens"]
+
+
+def test_spice_filters_on_the_menu(client, login):
+    headers = login()
+    everything = menu(client, headers, "R001")["dishes"]
+    mild = client.get(f"{URL}/R001/menu", headers=headers, params={"spice_max": 2}).json()["dishes"]
+    assert mild == [d for d in everything if d["spice_level"] <= 2]
+    assert 0 < len(mild) < len(everything)
+
+
+def test_spice_must_be_from_0_to_5(client, login):
+    headers = login()
+    assert client.get(URL, headers=headers, params={"spice_min": 6}).status_code == 422
+    assert client.get(f"{URL}/R001/menu", headers=headers, params={"spice_max": -1}).status_code == 422

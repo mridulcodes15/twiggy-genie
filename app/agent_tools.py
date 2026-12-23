@@ -11,9 +11,24 @@ from .mcp_server import mcp_app
 
 TOOL_SECONDS = 15
 
-# What the model may call. place_order is missing on purpose: only agent.py calls it, after a real yes.
-MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart", "update_cart", "view_cart", "preview_order",
-               "track_order", "cancel_order")
+# The MCP tools that the model calls directly.
+MODEL_TOOLS = ("search_restaurants", "get_menu", "track_order", "cancel_order")
+
+# For the cart it has this one. It names the cart it wants, and agent.py makes the MCP calls for it: update_cart,
+# add_to_cart and preview_order. One step instead of three or four, and every step costs the whole prompt again.
+# There is no tool for ordering, on purpose: only agent.py calls place_order, after a real yes.
+MAX_DISHES = 6
+SET_CART = {
+    "name": "set_cart",
+    "description": "Make the cart exactly this and show it to the user as a preview.",
+    "parameters": {"type": "object", "required": ["dishes"], "properties": {
+        "dishes": {"type": "array", "description": "All dishes of the cart. What is missing is removed.",
+                   "items": {"type": "object", "required": ["dish_id", "quantity"], "properties": {
+                       "dish_id": {"type": "string"}, "quantity": {"type": "integer"}}}},
+        "max_total": {"type": ["integer", "null"], "description": "The user's price limit, if they named one."},
+        "note": {"type": ["string", "null"], "description": "What you assumed, for the user, like: One portion of the best rated spicy dish."},
+    }},
+}
 
 # Said while the tool runs.
 DOING = {
@@ -43,10 +58,10 @@ class Shop:
         self._client = client
 
     async def tools_for_model(self) -> list[dict]:
-        """Names, descriptions and inputs, as the server itself describes them."""
+        """Names, descriptions and inputs. They come from the server, so they are never out of date."""
         listed = await self._client.list_tools()
-        return [{"name": t.name, "description": t.description, "parameters": t.input_schema}
-                for t in listed.tools if t.name in MODEL_TOOLS]
+        return [short_tool(t.name, t.description, t.input_schema)
+                for t in listed.tools if t.name in MODEL_TOOLS] + [SET_CART]
 
     async def call(self, name: str, arguments: dict) -> ToolResult:
         try:
@@ -69,35 +84,40 @@ async def open_shop(token: str):
             yield Shop(client)
 
 
-# ---------- For the model: short lines instead of long JSON, because free plans allow few tokens ----------
+# ---------- For the model: few words, because every step sends everything again and free plans allow little ----------
 
-MAX_PLACES = 12
-MAX_DISHES_PER_PLACE = 6
+MAX_PLACES = 4
+MAX_DISHES_PER_PLACE = 2
+
+
+def short_tool(name: str, description: str, schema: dict) -> dict:
+    """The server's own description, without what a model does not need: titles, defaults, and everything
+    after the first line."""
+    required = schema.get("required", [])
+    fields = {}
+    for field, full in schema.get("properties", {}).items():
+        kind = next((part for part in full.get("anyOf", []) if part.get("type") != "null"), full)
+        # Models like to send null for "not given", and Groq refuses the whole answer if that is not allowed.
+        fields[field] = {"type": kind["type"] if field in required else [kind["type"], "null"]}
+        if text := full.get("description") or kind.get("description"):
+            fields[field]["description"] = text
+    return {"name": name, "description": description.split("\n")[0],
+            "parameters": {"type": "object", "properties": fields, "required": required}}
 
 
 def _dish_line(dish: dict) -> str:
-    if not dish["allowed"]:
-        return f"{dish['id']} {dish['name']} | NOT ALLOWED: {dish['reason']}"
-    return " | ".join([
-        f"{dish['id']} {dish['name']}", f"₹{dish['price']}", dish["veg_type"],
-        f"spice {dish['spice_level']}", f"rated {dish['rating']}", f"{dish['eta_minutes']} min",
-        *(["contains " + ", ".join(dish["allergens"])] if dish["allergens"] else []),
-    ])
-
-
-def _place_line(place: dict) -> str:
-    return f"{place['id']} {place['name']} | {place['cuisine']} | rated {place['rating']}"
+    allergens = f" [{', '.join(dish['allergens'])}]" if dish["allergens"] else ""
+    return (f"{dish['id']} {dish['name']} ₹{dish['price']} s{dish['spice_level']} {dish['rating']}* "
+            f"{dish['eta_minutes']}min{allergens}")
 
 
 def _cart_lines(cart: dict) -> list[str]:
     if not cart["items"]:
-        return ["The cart is empty."]
-    return [
-        "Cart from " + _place_line(cart["restaurant"]),
-        *[f"{i['quantity']} x {i['dish_id']} {i['name']} at ₹{i['unit_price']}" for i in cart["items"]],
-        f"Total ₹{cart['total']}, delivery in {cart['eta_minutes']} min",
-        *[f"PROBLEM: {problem}" for problem in cart["problems"]],
-    ]
+        return ["Cart: empty"]
+    return [f"Cart from {cart['restaurant']['id']} {cart['restaurant']['name']}, total ₹{cart['total']}:",
+            *[f"{i['quantity']} x {i['dish_id']} {i['name']} ₹{i['unit_price']} s{i['spice_level']}"
+              for i in cart["items"]],
+            *[f"PROBLEM: {problem}" for problem in cart["problems"]]]
 
 
 def for_model(name: str, result: ToolResult) -> str:
@@ -105,21 +125,24 @@ def for_model(name: str, result: ToolResult) -> str:
         return "REFUSED: " + result.refusal
     data = result.data
     if name == "search_restaurants":
+        places = data["restaurants"]
         lines = [data["note"]] if data["note"] else []
-        for place in data["restaurants"][:MAX_PLACES]:
-            lines.append(f"{_place_line(place)} | {place['matching_dishes']} matching dishes from "
-                         f"₹{place['price_from']} | from {place['eta_minutes']} min")
-            lines += ["  " + _dish_line(dish) for dish in place["dishes"][:MAX_DISHES_PER_PLACE]]
-        if len(data["restaurants"]) > MAX_PLACES:
-            lines.append(f"and {len(data['restaurants']) - MAX_PLACES} more places. Use more filters to see them.")
+        for place in places[:MAX_PLACES]:
+            lines.append(f"{place['id']} {place['name']}, {place['cuisine']}, {place['rating']}*")
+            best = sorted(place["dishes"], key=lambda dish: -dish["rating"])
+            lines += [_dish_line(dish) for dish in best[:MAX_DISHES_PER_PLACE]]
+        if len(places) > MAX_PLACES:
+            lines.append(f"(+{len(places) - MAX_PLACES} places)")
     elif name == "get_menu":
-        lines = [_place_line(data["restaurant"]) + ("" if data["restaurant"]["is_open"] else " | CLOSED")]
-        lines += [_dish_line(dish) for dish in data["dishes"]]
+        lines = [data["restaurant"]["name"] + ("" if data["restaurant"]["is_open"] else ", CLOSED")]
+        lines += [_dish_line(dish) for dish in data["dishes"] if dish["allowed"]]
+        if blocked := {dish["name"] for dish in data["dishes"] if not dish["allowed"]}:
+            lines.append("Not allowed for this user: " + ", ".join(sorted(blocked)))
     elif name == "preview_order":
         lines = _cart_lines(data["cart"])
     elif name in ("track_order", "cancel_order"):
-        lines = [f"Order {data['id']} from {data['restaurant_name']}: {data['status']}, "
-                 f"{data['minutes_left']} min left, total ₹{data['total']}, can cancel: {data['can_cancel']}"]
+        lines = [f"Order {data['id']}, {data['restaurant_name']}, ₹{data['total']}: {data['status']}, "
+                 f"{data['minutes_left']} min left, can cancel: {'yes' if data['can_cancel'] else 'no'}"]
     else:
         lines = _cart_lines(data)
     return "\n".join(lines)

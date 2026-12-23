@@ -60,7 +60,8 @@ python scripts/live_chat.py
 ```
 
 The endpoint is `POST /api/chat`. [docs/chat-events.md](docs/chat-events.md) describes what it sends. The free plan of Groq allows
-100 requests per day for each model, and one message needs 3 to 5 of them.
+100 requests per day for each model, and one message needs 1 to 3 of them. The script also prints every model that was asked,
+skipped or failed. In the app, these lines are only in the server log.
 
 ## Get a test token
 

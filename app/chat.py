@@ -114,7 +114,6 @@ async def _run(token: str, body: ChatRequest, user: User, conversation: agent.Co
         "tool_calls": turn.tool_calls if turn else 0,
         "input_tokens": turn.input_tokens if turn else 0,
         "output_tokens": turn.output_tokens if turn else 0,
-        "model": turn.model if turn else None,
     })
     events.put_nowait(None)  # the end
 

@@ -107,6 +107,8 @@ Cuisine = Annotated[str, Field(description="South Indian, North Indian, Chinese,
                                "Desserts or Seafood.")]
 VegOnly = Annotated[bool, Field(description="True: only count vegetarian dishes.")]
 MaxPrice = Annotated[int, Field(gt=0, description="Highest price of one dish, in rupees.")]
+SpiceMin = Annotated[int, Field(ge=0, le=5, description="Lowest spice level, 0 to 5. Spicy means 4, medium 2.")]
+SpiceMax = Annotated[int, Field(ge=0, le=5, description="Highest spice level. Mild means 1, medium 3.")]
 MinRating = Annotated[float, Field(ge=0, le=5, description="Lowest restaurant rating.")]
 MaxEta = Annotated[int, Field(gt=0, description="Longest delivery time in minutes, cooking + travel.")]
 
@@ -118,6 +120,13 @@ class SearchFilters(BaseModel):
     max_price: MaxPrice | None = None
     min_rating: MinRating | None = None
     max_eta_minutes: MaxEta | None = None
+    spice_min: SpiceMin | None = None
+    spice_max: SpiceMax | None = None
+
+
+class MenuFilters(BaseModel):
+    spice_min: SpiceMin | None = None
+    spice_max: SpiceMax | None = None
 
 
 class MenuDish(BaseModel):
@@ -144,7 +153,7 @@ class SearchResult(RestaurantOut):
     matching_dishes: int  # dishes that fit the filters AND are safe for this user
     price_from: int  # cheapest matching dish
     eta_minutes: int  # quickest matching dish + travel
-    dishes: list[MenuDish]  # the matching dishes, filled in only when searching by dish name
+    dishes: list[MenuDish]  # when searching by dish name all matching dishes, otherwise the best rated three
 
 
 class SearchResponse(BaseModel):
@@ -176,6 +185,7 @@ class ChangeQuantity(BaseModel):
 class CartLine(BaseModel):
     dish_id: str
     name: str
+    spice_level: int  # so that "less spicy" has something to compare with
     unit_price: int
     quantity: int
     line_total: int

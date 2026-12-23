@@ -364,8 +364,7 @@ Why: under 200 lines that I can explain. The one real difference is that Gemini 
 Considered: LangChain, the OpenAI SDK, one SDK per provider.
 
 **75. When a model fails, the next one takes over, also in the middle of a turn.** A provider that is limited, down or
-slower than 20 seconds is left alone for a while. If all are paused for 15 seconds or less, we wait once.
-Exception: if half an answer is already on the screen, we show an error instead of starting again.
+slower than 20 seconds is left alone for a while. (Waiting and broken-off answers: changed in 89.)
 Why: with these free limits, a switch in mid-turn is normal and not rare.
 Considered: collecting the whole answer before showing it (no live text).
 
@@ -407,7 +406,7 @@ Considered: sending the raw JSON. The browser still gets it, without the ids, fo
 **84. Conversations are stored in the database, under user AND conversation id.** The browser chooses the id.
 Why: a restart loses nothing. Somebody else's id simply starts an empty conversation, so there is nothing to guess. New
 tables need no change to existing ones.
-Considered: memory only; ids made by the server (one more event to handle). About 12,000 letters are kept, cut at whole turns.
+Considered: memory only; ids made by the server (one more event to handle). What is kept of old turns: see 90.
 
 **85. A plain yes to an open preview is free: no message limit applies.**
 Why: it needs no model, and nobody should be stopped one word before dinner. It cannot be misused, because each preview
@@ -418,10 +417,62 @@ Considered: a separate route for the button.
 Why: two turns at once would mix up the history. Two yeses at once are also stopped by the one-time id (20).
 Considered: a queue.
 
-**87. A turn has limits: 8 tool calls, 1,024 tokens per answer, 40,000 tokens and 100 seconds in total, 15 seconds per tool.**
+**87. A turn has limits: 8 tool calls by the model, 1,024 tokens per answer, 40,000 tokens and 100 seconds in total, 15 seconds per tool.**
 At 8 calls the model may still answer once, without tools. A turn runs on when the browser disconnects, and is saved.
 Considered: stopping without an answer; cancelling the turn (an order could be half done from the user's view).
 
 **88. No test calls a real model.** The tests play a script. `scripts/live_chat.py` has the real conversation.
 Why: tests must give the same result each time, cost nothing, and leave the daily quota alone.
 Considered: recorded answers from the providers.
+
+**89. A failed model rests briefly, and nothing is skipped without a line in the log.** A user's run on 23 December failed with only
+"HTTP 429" from Groq in the log. We could not see that run, but found two faults that lead there. After any hiccup, such
+as a 503 that is over in 2 seconds, Gemini was ignored for 30 seconds, and the log did not say so. If Groq reached its limit in
+that time, nobody was left, and we waited only if somebody came back within 15 seconds. And the spare Groq model failed when tools
+were switched off, because it called one anyway.
+Now: 5 seconds of rest after a breakdown, 30 after a timeout, and after a limit what the provider says. If all rest, we wait up to
+30 seconds. Tools are never switched off in the request; our code refuses further calls instead. If an answer breaks off, the event
+`text_reset` clears it and the next model starts again. The events contain no model names and no codes.
+Considered: asking all models at once (uses up every quota); more providers.
+
+**90. A normal turn now needs under 3,000 input tokens.** Measured on the same requests, see the table. What helped, in order:
+fewer steps (92), dishes directly in the search results so that no menu is needed, only the spoken words of earlier turns, a shorter
+prompt, and tool descriptions without what a model does not need.
+
+| Request | Before | After |
+|---|---|---|
+| Something spicy under ₹400 | 8,920 | 2,334 |
+| Then: swap it for something less spicy | 9,510 | 2,540 |
+| Unclear request, one question | 1,355 | about 1,000 |
+
+Live runs, input tokens of the whole turn. Before: 4 and 2 tool calls. After: 3 and 4. Gemini counts about a fifth more than Groq.
+Why: every step sends everything again, and Groq allows 8,000 tokens per minute.
+Considered: a separate, cheaper model for simple requests (more to explain).
+Limit: Genie no longer sees old search results. "The second one you showed me" needs a new search.
+
+**91. Spicy means level 4 or 5, mild 0 or 1.** `spice_min` and `spice_max` work in the search and on the menu, in REST and MCP.
+Why: 23% of the dishes have level 4 or 5, and every city has at least 20 open veg ones up to ₹400. With 3 and more, nearly half
+of all dishes would be "spicy". The dataset README says 1 to 5, but 430 dishes have 0, so we allow 0.
+"Less spicy" is at most one level below the dish being replaced. The cart lines carry the level, so the model can see it.
+Considered: 5 only (three veg dishes in Hyderabad). Limit: no Jain dish reaches 4, so there Genie asks.
+Also new: a search without a dish name lists the three best rated matches of each place, and an empty search says if the dish exists
+but is unsafe, or if the cuisine does not exist.
+
+**92. The model fills the cart with one tool, `set_cart`, and our code makes the MCP calls.**
+Why: Groq's model calls one tool at a time, so a swap took 4 steps, and each costs the whole prompt. Naming the cart you want is also
+harder to get wrong than adding and removing. The MCP tools stay as they are, and the user still sees each real call.
+Considered: letting the model call `add_to_cart`, `update_cart` and `preview_order` itself (it did before: 2 to 4 times the tokens).
+
+**93. Genie acts unless there is nothing to act on.** The rule is in ARCHITECTURE.md in plain words.
+Why: a question is slower than a preview that the user can refuse, and nothing is ordered without a yes.
+The usual budget is no longer shown to the model. Told that it is no limit, models used it as one anyway. Our code mentions it with
+the preview.
+Considered: a check in code that forbids questions after a successful search (it would also stop "which desserts do they have?").
+How sure: scripted tests cover our side. On the real models, 6 cases each on Groq and Gemini behaved as intended on 23 December.
+
+**94. Our code reads the price limit from the user's words too, and passes it as `max_total`.**
+Why: in one of two live runs the model searched with ₹400 but forgot the limit in the preview. A limit on money should not depend on a
+model's memory. A limit in the current message always wins. An older one holds until an order is placed, unless the model passes a
+new number, because the user may have relaxed it ("400 is fine").
+Considered: only a stricter prompt; copying `max_price` of the search (wrong for "two dishes under 200 each").
+Limit: it knows wordings like "under", "below", "max", "up to", with digits. "Three hundred at most" is left to the model.

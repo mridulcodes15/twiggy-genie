@@ -196,3 +196,18 @@ def test_update_cart_sets_the_quantity_and_zero_removes(server, new_token):
         await refused(client, "update_cart", dish_id="D0001", quantity=1)  # it only changes what is there
         await refused(client, "update_cart", dish_id="D0001", quantity=-1)
     with_client(server, new_token(), story)
+
+
+def test_spice_filters(server, new_token):
+    async def story(client):
+        tools = {t.name: t.input_schema["properties"] for t in (await client.list_tools()).tools}
+        for name in ("search_restaurants", "get_menu"):
+            assert {"spice_min", "spice_max"} <= tools[name].keys()
+        found = await ok(client, "search_restaurants", spice_min=4)
+        assert all(d["spice_level"] >= 4 for r in found["restaurants"] for d in r["dishes"])
+        menu = await ok(client, "get_menu", restaurant_id="R001", spice_max=1)
+        assert all(d["spice_level"] <= 1 for d in menu["dishes"])
+        await refused(client, "search_restaurants", spice_min=9)
+        cart = await ok(client, "add_to_cart", dish_id="D0001")
+        assert cart["items"][0]["spice_level"] == 4
+    with_client(server, new_token(), story)

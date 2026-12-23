@@ -21,14 +21,24 @@ from .settings import GEMINI_API_KEY, GEMINI_MODEL, GROQ_API_KEY, GROQ_MODEL, GR
 
 log = logging.getLogger("genie")
 
-MAX_REPLY_TOKENS = 1024  # the model's thinking counts too. Groq also counts this against the limit per minute.
+MAX_REPLY_TOKENS = 1024  # the model's thinking counts too
 REPLY_SECONDS = 20  # for one complete answer
-PAUSE_SECONDS = 30  # how long we leave a provider alone when it is down, slow, or does not say how long to wait
-LONGEST_WAIT_SECONDS = 15  # if every model is paused, a user may wait this long for the first one
+LONGEST_WAIT_SECONDS = 30  # how long we keep trying before the user gets an apology
+
+# How long a model rests after a failure. Short where the next try often works.
+REST_LIMITED = 30  # too many requests, and the provider does not say how long
+REST_SLOW = 30
+REST_DOWN = 5
+REST_KEY = 300  # the key is wrong or not allowed: that does not repair itself
+REST_OTHER = 2  # for example a badly formed answer
 
 
 class ModelError(Exception):
     """A provider could not answer. The text is for our log; users never see it."""
+
+    def __init__(self, reason: str, rest: float = REST_OTHER):
+        super().__init__(reason)
+        self.rest = rest  # seconds until it makes sense to ask this model again
 
 
 @dataclass
@@ -55,7 +65,7 @@ class ChatModel:
     def __init__(self, key: str, model: str):
         self.key = key
         self.model = model
-        self.paused_until = 0.0  # after a rate limit or a breakdown, so that we do not ask in vain
+        self.paused_until = 0.0  # after a failure, so that we do not ask in vain
 
     def write_tool_call(self, call: dict) -> dict:
         """Our stored tool call, in the provider's format."""
@@ -68,14 +78,13 @@ class ChatModel:
             sent["tool_calls"] = [self.write_tool_call(call) for call in message["tool_calls"]]
         return sent
 
-    async def reply(self, messages: list[dict], tools: list[dict], may_use_tools: bool,
+    async def reply(self, messages: list[dict], tools: list[dict],
                     on_text: Callable[[str], None]) -> Reply:
         """Asks once. Text is passed on as it arrives; tool calls are complete in the Reply."""
         body = {
             "model": self.model,
             "messages": [self.write_message(m) for m in messages],
             "tools": [{"type": "function", "function": tool} for tool in tools],
-            "tool_choice": "auto" if may_use_tools else "none",
             "max_completion_tokens": MAX_REPLY_TOKENS,
             "stream": True,
             "stream_options": {"include_usage": True},
@@ -91,31 +100,34 @@ class ChatModel:
                     async for line in response.aiter_lines():
                         if line.startswith("data:") and line != "data: [DONE]":
                             self._read_chunk(json.loads(line.removeprefix("data:")), reply, on_text)
-        except (httpx2.HTTPError, TimeoutError) as error:  # down, or too slow
-            self.pause(PAUSE_SECONDS)
-            raise ModelError(type(error).__name__)
-        except ValueError as error:  # not JSON
-            raise ModelError(type(error).__name__)
+        except (TimeoutError, httpx2.TimeoutException):
+            raise ModelError(f"no answer in {REPLY_SECONDS} s", REST_SLOW)
+        except httpx2.HTTPError as error:
+            raise ModelError(type(error).__name__, REST_DOWN)
+        except ValueError:
+            raise ModelError("an answer that is not JSON")
         if not reply.text and not reply.tool_calls:
             raise ModelError("empty answer")
         return reply
 
-    def pause(self, seconds: float) -> None:
-        self.paused_until = time.monotonic() + seconds
-
-    def _refused(self, response: httpx2.Response) -> None:
-        if response.status_code == 429 or response.status_code >= 500:  # too many requests, or down
+    @staticmethod
+    def _refused(response: httpx2.Response) -> None:
+        """Only the number goes into our log. The provider's own text can hold account details."""
+        code = response.status_code
+        if code == 429:
             try:
-                self.pause(float(response.headers.get("retry-after", "")))
+                rest = float(response.headers.get("retry-after", ""))
             except ValueError:
-                self.pause(PAUSE_SECONDS)
-        # Only the number. The provider's own text can hold account details.
-        raise ModelError(f"HTTP {response.status_code}")
+                rest = REST_LIMITED
+            raise ModelError("HTTP 429, too many requests", rest)
+        raise ModelError(f"HTTP {code}", REST_DOWN if code >= 500 else REST_KEY if code in (401, 403) else REST_OTHER)
 
     @staticmethod
     def _read_chunk(chunk: dict, reply: Reply, on_text: Callable[[str], None]) -> None:
         if "error" in chunk:  # the provider noticed a problem halfway
-            raise ModelError("error while answering")
+            # Groq checks the tool calls of its models and reports a bad one like this.
+            code = chunk["error"].get("code") if isinstance(chunk["error"], dict) else None
+            raise ModelError(f"error while answering ({code})")
         if usage := chunk.get("usage"):
             reply.input_tokens = usage.get("prompt_tokens") or 0
             reply.output_tokens = usage.get("completion_tokens") or 0
@@ -161,10 +173,14 @@ if GROQ_API_KEY:
     MODELS.append(Groq(GROQ_API_KEY, GROQ_SPARE_MODEL))
 
 
-async def ask(messages: list[dict], tools: list[dict], may_use_tools: bool,
-              on_text: Callable[[str], None]) -> Reply:
-    """The first model that answers wins. A rate limit or an error moves us on to the next one.
-    If none can answer, we wait once: limits per minute are often over within seconds."""
+async def ask(messages: list[dict], tools: list[dict], on_text: Callable[[str], None],
+              on_restart: Callable[[], None]) -> Reply:
+    """The first model that answers wins. If one fails, the next one is asked at once.
+
+    If all of them are resting, we wait for the first one to come back, up to LONGEST_WAIT_SECONDS in total.
+    Every attempt is logged, and also every model that was skipped. on_restart says: forget the text so far.
+    """
+    give_up_at = time.monotonic() + LONGEST_WAIT_SECONDS
     spoken = False
 
     def pass_on(text: str) -> None:
@@ -172,17 +188,29 @@ async def ask(messages: list[dict], tools: list[dict], may_use_tools: bool,
         spoken = True
         on_text(text)
 
-    for last_round in (False, True):
+    while True:
         for model in MODELS:
-            if model.paused_until > time.monotonic():
+            started = time.monotonic()
+            if model.paused_until > started:
+                log.info("%s: skipped, it rests for another %.0f s", model.model, model.paused_until - started)
                 continue
             try:
-                return await model.reply(messages, tools, may_use_tools, pass_on)
+                reply = await model.reply(messages, tools, pass_on)
             except ModelError as error:
-                log.warning("%s could not answer: %s", model.model, error)
-                if spoken:  # the user has read half an answer: a second model would start all over
-                    raise
-        wait = min(model.paused_until for model in MODELS) - time.monotonic()
-        if last_round or not 0 < wait <= LONGEST_WAIT_SECONDS:
+                model.paused_until = time.monotonic() + error.rest
+                log.warning("%s: failed after %.1f s: %s. It rests for %.0f s", model.model,
+                            time.monotonic() - started, error, error.rest)
+                if spoken:  # half an answer is on the screen, and the next model starts from the beginning
+                    on_restart()
+                    spoken = False
+                continue
+            log.info("%s: answered after %.1f s, %d + %d tokens", model.model, time.monotonic() - started,
+                     reply.input_tokens, reply.output_tokens)
+            return reply
+
+        back_at = min(model.paused_until for model in MODELS)
+        if back_at > give_up_at:
+            log.warning("gave up: every model rests for too long")
             raise ModelError("no model could answer")
-        await asyncio.sleep(wait)
+        log.info("all models rest, waiting %.0f s", max(0, back_at - time.monotonic()))
+        await asyncio.sleep(max(0, back_at - time.monotonic()))

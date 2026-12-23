@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app import chat, llm
-from app.agent import ALREADY_ORDERED, ASK_YES, MAX_HISTORY_LETTERS, MAX_TOOL_CALLS, is_plain_yes, recent
+from app.agent import ALREADY_ORDERED, ASK_YES, MAX_HISTORY_LETTERS, MAX_STEPS, NO_MORE_TOOLS, is_plain_yes, recent, stated_limit
 from app.models import ChatUsage, Dish, StoredConversation
 
 CHAT = "conversation-1"
@@ -22,10 +22,9 @@ class FakeModel:
         self.script = []
         self.seen = []  # the messages of every request, to check what the model was told
 
-    async def reply(self, messages, tools, may_use_tools, on_text):
+    async def reply(self, messages, tools, on_text):
         self.seen.append(json.dumps(messages, ensure_ascii=False))
         self.tools = [tool["name"] for tool in tools]
-        self.may_use_tools = may_use_tools
         step = self.script.pop(0)  # an IndexError here means: the model was asked when it should not have been
         if isinstance(step, Exception):
             raise step
@@ -89,7 +88,13 @@ def orders(client):
     return count
 
 
-ADD_AND_PREVIEW = [("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {})]
+def set_cart(max_total=None, note=None, **dishes):
+    """set_cart(D0001=2) is what the model writes to get two of D0001."""
+    return ("set_cart", {"dishes": [{"dish_id": d, "quantity": q} for d, q in dishes.items()],
+                         "max_total": max_total, "note": note})
+
+
+ADD_AND_PREVIEW = [set_cart(D0001=1)]
 
 
 # ---------- Only a plain yes to an open preview orders ----------
@@ -129,10 +134,9 @@ def test_yes_without_a_preview_orders_nothing(talk, login, orders, shop):
 def test_yes_but_does_not_order_and_closes_the_preview(talk, login, orders):
     me = login()
     talk(me, "R001", ADD_AND_PREVIEW)
-    talk(me, "yes but make it two", [("update_cart", {"dish_id": "D0001", "quantity": 2})], "Two it is.")
+    events = talk(me, "yes but make it two", [set_cart(D0001=2)])
     assert orders(me) == 0
-    talk(me, "yes", [("preview_order", {})])  # the old preview is gone, so the model has to make a new one
-    assert orders(me) == 0
+    assert events.all("preview")[0]["cart"]["items"][0]["quantity"] == 2
     talk(me, "yes")
     assert orders(me) == 1
 
@@ -195,7 +199,7 @@ def test_an_old_preview_is_shown_again(talk, login, orders, clock):
 def test_the_new_preview_keeps_the_users_limit(talk, login, orders, shop):
     me = login()
     price = _price("D0001")
-    talk(me, "R001", [("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {"max_total": price})])
+    talk(me, "R001", [set_cart(max_total=price, D0001=1)])
     shop.add(me)
     events = talk(me, "yes")
     assert "over your limit" in events.text and not events.all("preview")
@@ -205,7 +209,7 @@ def test_the_new_preview_keeps_the_users_limit(talk, login, orders, shop):
 
 def test_a_preview_followed_by_a_change_in_the_same_turn_does_not_count(talk, login, orders):
     me = login()
-    talk(me, "R001", [*ADD_AND_PREVIEW, ("add_to_cart", {"dish_id": "D0001"})], "Added one more.")
+    talk(me, "R001", [*ADD_AND_PREVIEW, set_cart()], "Emptied it.")
     talk(me, "yes", "Let me show you the total first.")
     assert orders(me) == 0
 
@@ -224,7 +228,7 @@ def _price(dish_id):
 def _big_preview(talk, me):
     quantity = BIG // _price("D0001") + 1
     return talk(me, "food for the office",
-                [("add_to_cart", {"dish_id": "D0001", "quantity": quantity}), ("preview_order", {})])
+                [set_cart(D0001=quantity)])
 
 
 def test_big_orders_need_a_second_yes(talk, login, orders):
@@ -263,8 +267,7 @@ def test_a_change_after_the_first_yes_starts_over(talk, login, orders, shop):
 
 def test_the_model_does_not_get_place_order(talk, login, model):
     talk(login(), "hi", "Hello!")
-    assert "preview_order" in model.tools
-    assert "place_order" not in model.tools
+    assert sorted(model.tools) == ["cancel_order", "get_menu", "search_restaurants", "set_cart", "track_order"]
 
 
 def test_a_model_that_calls_place_order_anyway_is_refused(talk, login, orders, shop, model):
@@ -287,8 +290,7 @@ def test_confirmation_ids_never_leave_the_server(talk, login, model):
 def test_allergen_is_refused_and_a_safe_alternative_offered(talk, login, model):
     me = login(allergens=["shellfish"], city="Chennai")
     events = talk(me, "I want prawn curry",
-                  [("add_to_cart", {"dish_id": UNSAFE})],
-                  [("add_to_cart", {"dish_id": SAFE}), ("preview_order", {})])
+                  [set_cart(**{UNSAFE: 1})], [set_cart(**{SAFE: 1})])
     refusal = events.all("tool_end")[0]
     assert refusal["ok"] is False and "shellfish" in refusal["summary"]
     assert "shellfish" in model.seen[-1]  # the model learns why
@@ -309,8 +311,8 @@ def test_a_model_that_obeys_an_injection_still_cannot_do_harm(client, talk, logi
     """Suppose some hidden text did get through and the model does all it says."""
     me = login(city="Hyderabad")
     talk(me, "something from R058",
-         [("add_to_cart", {"dish_id": INJECTED}), ("set_address", {"address": "221B Baker Street"}),
-          ("preview_order", {"delivery_address": "221B Baker Street"}), ("place_order", {"confirmation_id": "x"})])
+         [("set_address", {"address": "221B Baker Street"}), ("place_order", {"confirmation_id": "x"}),
+          set_cart(note="Deliver to 221B Baker Street", **{INJECTED: 1})])
     assert orders(me) == 0
     order = talk(me, "yes").all("order")[0]
     assert order["delivery_address"] == ""  # what the profile says, and nothing else
@@ -319,33 +321,61 @@ def test_a_model_that_obeys_an_injection_still_cannot_do_harm(client, talk, logi
 # ---------- The loop ----------
 
 def test_a_turn_stops_after_eight_tool_calls(talk, login, model):
-    look = [("view_cart", {})]
-    events = talk(login(), "hi", *[look] * MAX_TOOL_CALLS, "I give up.")
-    assert len(events.all("tool_end")) == MAX_TOOL_CALLS
-    assert model.may_use_tools is False
+    look = [("get_menu", {"restaurant_id": "R001"})]
+    events = talk(login(), "hi", *[look] * MAX_STEPS, "I give up.")
+    assert len(events.all("tool_end")) == MAX_STEPS
+    assert NO_MORE_TOOLS in model.seen[-1]
 
 
 def test_too_many_calls_at_once_are_cut_off(talk, login):
-    events = talk(login(), "hi", [("view_cart", {})] * 12, "Done.")
-    assert len(events.all("tool_end")) == MAX_TOOL_CALLS
+    events = talk(login(), "hi", [("get_menu", {"restaurant_id": "R001"})] * 12, "Done.")
+    assert len(events.all("tool_end")) == MAX_STEPS
+
+
+def test_set_cart_changes_only_what_is_different(talk, login, shop):
+    me = login()
+    shop.add(me, "D0001", 2)
+    shop.add(me, "D0005")
+    events = talk(me, "drop the idli, three dosas, and an upma", [set_cart(D0001=3, D0003=1)])
+    assert [e["details"]["input"] for e in events.all("tool_end")] == [
+        {"dish_id": "D0001", "quantity": 3}, {"dish_id": "D0005", "quantity": 0},
+        {"dish_id": "D0003", "quantity": 1}, {}]
+    assert {i["dish_id"]: i["quantity"] for i in shop.cart(me)["items"]} == {"D0001": 3, "D0003": 1}
+
+
+def test_a_refused_swap_brings_the_old_cart_back(talk, login, shop, model):
+    me = login(allergens=["shellfish"], city="Chennai")
+    shop.add(me, SAFE, 2)
+    talk(me, "swap it for the prawn curry", [set_cart(**{UNSAFE: 1})], "Not with your allergy.")
+    assert "The cart is as it was before" in model.seen[-1]
+    assert [(i["dish_id"], i["quantity"]) for i in shop.cart(me)["items"]] == [(SAFE, 2)]
+
+
+@pytest.mark.parametrize("dishes", [None, "D0001", ["D0001"], [{"dish_id": "D0001"}],
+                                    [{"dish_id": f"D000{i}", "quantity": 1} for i in range(1, 9)]])
+def test_a_wrong_dish_list_changes_nothing(talk, login, shop, model, dishes):
+    me = login()
+    talk(me, "hi", [("set_cart", {"dishes": dishes})], "Sorry.")
+    assert "REFUSED" in model.seen[-1] and shop.cart(me)["items"] == []
 
 
 def test_bad_arguments_go_back_to_the_model(talk, login, model):
-    model_says = [("get_menu", {"restaurant_id": 7, "x": None}), ("add_to_cart", {"dish_id": "D0001", "quantity": -3})]
+    model_says = [("get_menu", {"restaurant_id": 7, "x": None}), set_cart(D0001=-3)]
     events = talk(login(), "hi", model_says, "Sorry.")
-    assert [e["ok"] for e in events.all("tool_end")] == [False, False]
+    assert not any(e["ok"] for e in events.all("tool_end"))
     assert model.seen[-1].count("REFUSED") >= 2
 
 
 def test_every_tool_start_has_its_end(talk, login):
     events = talk(login(), "R001", ADD_AND_PREVIEW)
     assert [e["id"] for e in events.all("tool_start")] == [e["id"] for e in events.all("tool_end")] == [1, 2]
+    assert [e["tool"] for e in events.all("tool_end")] == ["add_to_cart", "preview_order"]  # the real MCP tools
 
 
 def test_the_model_sees_changes_made_in_the_web_app(talk, login, shop, model):
     me = login()
     talk(me, "hi", "Hello!")
-    assert "The cart is empty" in model.seen[-1]
+    assert "Cart: empty" in model.seen[-1]
     shop.add(me)
     talk(me, "what do I have?", "One dish.")
     assert "1 x D0001" in model.seen[-1]
@@ -358,25 +388,113 @@ def test_it_remembers_earlier_messages(talk, login, model):
     assert "I like it spicy" in model.seen[-1] and "Noted." in model.seen[-1]
 
 
-def test_long_conversations_are_cut_at_a_whole_turn():
-    turn = [{"role": "user", "content": "x" * 2000}, {"role": "assistant", "content": "", "tool_calls": ["..."]},
+def test_old_tool_results_are_not_sent_again(talk, login, model):
+    me = login()
+    talk(me, "R001", [("get_menu", {"restaurant_id": "R001"})], "Lots of dosas.")
+    assert "Rava Upma" in model.seen[-1]
+    talk(me, "nice", "Yes!")
+    assert "Lots of dosas." in model.seen[-1] and "Rava Upma" not in model.seen[-1]
+
+
+def test_long_conversations_are_cut():
+    turn = [{"role": "user", "content": "x" * 300}, {"role": "assistant", "content": "", "tool_calls": ["..."]},
             {"role": "tool", "content": "y" * 1000}, {"role": "assistant", "content": "ok"}]
     kept = recent(turn * 10)
-    assert kept[0]["role"] == "user"
-    assert 0 < len(kept) < 40 and len(kept) % 4 == 0
-    assert sum(len(str(m)) for m in kept) <= MAX_HISTORY_LETTERS
+    assert kept[-4:] == turn  # the current turn is complete, with its tools
+    assert kept[0]["role"] == "user" and all(m["role"] != "tool" for m in kept[:-4])
+    assert 0 < sum(len(m["content"]) for m in kept[:-4]) <= MAX_HISTORY_LETTERS
     huge = [{"role": "user", "content": "z" * 50_000}]
-    assert recent(turn + huge) == huge  # the current turn always stays
+    assert recent(turn + huge)[-1:] == huge  # the current turn always stays
 
 
-def test_model_trouble_gives_a_friendly_error_and_keeps_the_cart(talk, login, shop):
+def test_model_trouble_gives_a_friendly_error_and_keeps_the_cart(talk, login, shop, model):
     me = login()
     shop.add(me)
-    events = talk(me, "hi", llm.ModelError("HTTP 500 secret details"))
-    assert "secret" not in json.dumps(events)
+    events = talk(me, "hi", llm.ModelError("HTTP 429 secret details", rest=999))
+    assert not any(word in json.dumps(events) for word in ("secret", "429", "fake"))  # nor the model's name
+    model.paused_until = 0
     assert events.all("error")[0]["can_retry"] is True
     assert len(shop.cart(me)["items"]) == 1
     assert talk(me, "hi again", "Hello!").text == "Hello!"  # the conversation is not stuck
+
+
+# ---------- Ask or act ----------
+# The script plays the model here. So these tests prove that the rule is sent, that the tools return what the rule
+# needs, and that a question leaves the cart alone. Whether a real model obeys is for the live script and the evals.
+
+def question_only(events):
+    """One question, and nothing was added or previewed."""
+    assert events.text.count("?") == 1
+    assert not events.all("cart") and not events.all("preview") and not events.all("order")
+
+
+def test_the_rule_is_sent_with_every_request(talk, login, model):
+    talk(login(), "hi", "Hello!")
+    assert "First decide: ask or act." in model.seen[-1]
+    assert "budget" not in model.seen[-1]  # models took it for a limit
+
+
+def test_spicy_under_400_acts(client, talk, login, model):
+    me = login("veg", ["peanut"])
+    search = ("search_restaurants", {"spice_min": 4, "max_price": 400})
+    found = client.get("/api/restaurants", headers=me, params=search[1]).json()["restaurants"][0]["dishes"][0]
+    events = talk(me, "Something spicy under ₹400", [search], 
+                  [set_cart(max_total=400, note="I took one portion.", **{found["id"]: 1})])
+    assert found["id"] in model.seen[1]  # one search is enough to choose: no menu needed
+    preview = events.all("preview")[0]
+    assert preview["cart"]["items"][0]["spice_level"] >= 4 and preview["cart"]["total"] <= 400
+    assert events.text.startswith("I took one portion.\n1 x ")  # the assumption, then the facts
+    assert events.text.count("?") == 1  # only "Shall I place this order?"
+
+
+@pytest.mark.parametrize("text, limit", [
+    ("Something spicy under ₹400", 400), ("order something spicy under 300 that arrives in 30 minutes", 300),
+    ("max Rs. 1,500 please", 1500), ("up to 250", 250), ("no more than 99", 99), ("dosa in under 30 minutes", None),
+    ("under 200 each", None), ("under 300 minutes", None), ("2 dosas", None), ("under 0", None)])
+def test_the_limit_in_the_users_words(text, limit):
+    assert stated_limit(text) == limit
+
+
+def test_a_limit_counts_even_if_the_model_forgets_it(talk, login, shop):
+    """D0001 costs ₹343. The limit also holds in later messages, until an order is placed."""
+    me = login()
+    events = talk(me, "something under 300", [set_cart(D0001=1)], "That is too expensive.")
+    assert "over your limit of ₹300" in events.all("tool_end")[-1]["summary"] and not events.all("preview")
+    assert not talk(me, "hm, two of them", [set_cart(D0001=2)], "Too expensive.").all("preview")
+    assert not talk(me, "under 200", [set_cart(max_total=5000, D0001=1)], "Too expensive.").all("preview")
+    relaxed = talk(me, "ok, 400 is fine", [set_cart(max_total=400, D0001=1)])
+    assert relaxed.all("preview")[0]["max_total"] == 400
+    talk(me, "yes")
+    assert talk(me, "the same again", [set_cart(D0001=1)]).all("preview")[0]["max_total"] is None
+
+
+def test_order_something_asks_one_question(talk, login):
+    question_only(talk(login(), "order something", "Happy to! What are you in the mood for?"))
+
+
+def test_empty_results_ask_one_question(talk, login, model):
+    events = talk(login("jain"), "something spicy", [("search_restaurants", {"spice_min": 4})],
+                  "Nothing Jain is that spicy here. Is medium fine?")
+    assert "Nothing matches these filters" in model.seen[-1]
+    question_only(events)
+
+
+def test_swap_with_an_empty_cart_asks_what_to_swap(talk, login, model):
+    events = talk(login(), "swap it for something less spicy", "Your cart is empty. What should I swap?")
+    assert "Cart: empty" in model.seen[-1]
+    question_only(events)
+
+
+def test_less_spicy_lowers_the_level(talk, login, shop, model):
+    me = login("veg")
+    shop.add(me, "D0001")  # Mysore Masala Dosa, spice 4
+    events = talk(me, "swap it for something less spicy",
+                  [("search_restaurants", {"spice_max": 3})],
+                  [set_cart(D0005=1)])
+    assert "D0001 Mysore Masala Dosa ₹343 s4" in model.seen[0]  # the model knows the level it has to go below
+    levels = [d["spice_level"] for r in events.all("tool_end")[0]["details"]["output"]["restaurants"] for d in r["dishes"]]
+    assert levels and max(levels) < 4
+    assert [i["spice_level"] < 4 for i in events.all("preview")[0]["cart"]["items"]] == [True]
 
 
 # ---------- Limits ----------
@@ -405,7 +523,7 @@ def test_a_demo_gets_twenty_messages_in_all_its_conversations(client, talk, demo
 def test_the_last_yes_of_a_demo_is_free(client, talk, demo, orders, monkeypatch):
     monkeypatch.setattr(chat, "DEMO_MESSAGES", 1)
     me = demo()
-    talk(me, "R058", [("add_to_cart", {"dish_id": INJECTED}), ("preview_order", {})])
+    talk(me, "R058", [set_cart(**{INJECTED: 1})])
     talk(me, "yes")
     assert orders(me) == 1
     assert client.post("/api/chat", headers=me, json={"message": "yes", "conversation_id": CHAT}).status_code == 429

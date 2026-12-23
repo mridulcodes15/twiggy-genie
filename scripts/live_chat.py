@@ -34,13 +34,26 @@ def show(event: str, data: dict) -> None:
         print(f"\n   [{data['tool']}] {json.dumps(data['details']['input'], ensure_ascii=False)} -> {data['summary']}")
     elif event == "preview":
         lines = ", ".join(f"{i['quantity']} x {i['name']}" for i in data["cart"]["items"])
-        print(f"   [PREVIEW] {lines} = ₹{data['cart']['total']}, limit {data['max_total']}")
+        print(f"   [PREVIEW] {lines} = ₹{data['cart']['total']}, limit {data['max_total']}, spice {[i['spice_level'] for i in data['cart']['items']]}")
     elif event == "order":
         print(f"   [ORDER {data['id']}] {data['status']}, ₹{data['total']}, to {data['delivery_address']}")
+    elif event == "text_reset":
+        print("\n   [forget the text above, a new answer starts]")
     elif event == "error":
         print(f"\n   [ERROR] {data['message']}")
 
 
+class PrintAttempts(logging.Handler):
+    """Shows every model that was asked or skipped. Only here: in the app these lines stay in the server log."""
+    def emit(self, record):
+        attempts.append(f"      {record.getMessage()}")
+
+
+attempts: list[str] = []
+genie_log = logging.getLogger("genie")
+genie_log.addHandler(PrintAttempts())
+genie_log.setLevel(logging.INFO)
+genie_log.propagate = False
 logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("mcp").setLevel(logging.WARNING)
 with TestClient(app) as client:
@@ -57,4 +70,6 @@ with TestClient(app) as client:
             data = json.loads(data.removeprefix("data: "))
             show(name.removeprefix("event: "), data)
         print(f"\n   ({time.monotonic() - started:.1f} s, {data['tool_calls']} tools, {data['input_tokens']} + "
-              f"{data['output_tokens']} tokens, {data['model']})")
+              f"{data['output_tokens']} tokens)")
+        print("   models:", *(attempts or ["      none needed"]), sep="\n")
+        attempts.clear()

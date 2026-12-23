@@ -37,6 +37,9 @@ type ChatEvent =
   // A piece of Genie's answer. Add it to the current bubble. After any other event, start a new bubble.
   | { event: "text"; data: { text: string } }
 
+  // Forget the text since the last other event: the answer broke off, and a new one starts from the beginning. Rare.
+  | { event: "text_reset"; data: {} }
+
   // A tool begins. `summary` is ready to show.
   | { event: "tool_start"; data: { id: number; tool: string; summary: string } }
 
@@ -57,14 +60,15 @@ type ChatEvent =
   | { event: "error"; data: { message: string; can_retry: boolean } }
 
   // Always the last event, also after an error. The numbers are for the evals.
-  | { event: "done"; data: { tool_calls: number; input_tokens: number; output_tokens: number; model: string | null } };
+  | { event: "done"; data: { tool_calls: number; input_tokens: number; output_tokens: number } };
 
 type Restaurant = { id: string; name: string; city: string; cuisine: string; rating: number; price_band: number;
                     open_hours: string; is_open: boolean };
 
 type Cart = {
   restaurant: Restaurant | null;       // null when the cart is empty
-  items: { dish_id: string; name: string; unit_price: number; quantity: number; line_total: number }[];
+  items: { dish_id: string; name: string; spice_level: number; unit_price: number; quantity: number;
+           line_total: number }[];
   total: number;                       // whole rupees
   eta_minutes: number | null;
   problems: string[];                  // anything here stops the order
@@ -93,6 +97,8 @@ type Order = {
 
 ## Good to know
 
+- Texts can contain a line break. Show it as one.
+- Names of models and error codes never appear in these events. They are only in the server log.
 - **A preview is open for one message only.** Any message closes it: a plain yes orders, everything else does not. Grey out
   the yes button of older cards.
 - A plain yes is `yes`, `yep`, `yeah`, `haan`, `go ahead`, `place it` or `place the order`, with `please` if you like.

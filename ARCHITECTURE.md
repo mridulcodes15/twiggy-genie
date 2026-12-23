@@ -112,8 +112,8 @@ flowchart TD
     Q -- something changed --> T[Nothing ordered. New preview]
 ```
 
-**The model never orders.** Its tools are search, menu, cart, preview, track and cancel. `place_order` is not in its list,
-and a call to it anyway is refused (76). An order needs all of this:
+**The model never orders.** Its tools are `search_restaurants`, `get_menu`, `set_cart`, `track_order` and `cancel_order`.
+`place_order` is not in its list, and a call to it anyway is refused (76). An order needs all of this:
 
 1. A preview was the last thing in this conversation (77). The confirmation id is on the server, and neither the model nor the
    chat events show it.
@@ -122,17 +122,37 @@ and a call to it anyway is refused (76). An order needs all of this:
 4. Above Rs 2,000: a second preview card and a second plain yes, with a second id (24, 80).
 
 **The loop** is `ask_model()` in `agent.py`. It sends the instructions, the current facts (diet, allergens, city, cart) and
-the recent conversation. It runs the tools that the model asks for, and repeats, for at most 8 tool calls (87).
+the recent conversation. It runs the tools that the model asks for, and repeats, for at most 8 steps (87).
+
+**`set_cart`** is the one tool that is ours and not from the MCP server. The model names the complete cart it wants. Our code
+compares it with the real cart, calls the MCP tools `update_cart` and `add_to_cart` for the differences, and then
+`preview_order`. If the shop refuses a dish, the old cart comes back (92).
+
+**When Genie asks, and when it acts.** It asks ONE question only if
+
+- a search found nothing, and relaxing a limit (price, spice, time, cuisine) is the user's choice. It never offers to relax
+  the diet or an allergen. Or
+- the request is open in a way that changes the order: nothing to search for ("order something"), or it points at nothing
+  ("make it two" with an empty cart).
+
+In all other cases it acts: it searches, takes the best rated match, shows the preview, and says in one line what it assumed. So
+"something spicy under ₹400" gets a dish and not a question. Nothing is ordered without a yes, so a wrong guess costs one more
+message and no money (93).
+
+**Spice.** The dataset has levels 0 to 5. Spicy means 4 or more, mild means 1 or less. "Less spicy" means at least one level below the
+dish that is being replaced (91).
 
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also
-within a turn (75).
+within a turn. A model that failed rests for a while: as long as the provider says after a limit, 5 seconds after a breakdown. If all
+of them rest, Genie waits for the first one, for up to 30 seconds. Only then does the user see an apology. Every attempt and every
+skipped model is in the server log (75, 89).
 
 **Injected text** meets three walls. Descriptions never leave the database (6). Tool results are marked as data in the
 instructions. And if a model obeyed one anyway, it has no tool that orders or changes an address.
 
-What only the instructions ask of the model, and no code guarantees: one clarifying question at most, passing the user's price
-limit as `max_total`, naming only real dishes in its own sentences, and respecting an allergen that the user mentions in the
-chat but not in the profile. The preview card is always built from the database.
+What only the instructions ask of the model, and no code guarantees: asking or acting as described above, naming only real dishes in its own sentences, and respecting an allergen that the user mentions in the
+chat but not in the profile. The preview card is always built from the
+database, and our code reads a price limit like "under ₹400" from the user's message itself (94).
 
 ## What keeps it safe
 

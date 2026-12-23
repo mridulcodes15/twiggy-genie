@@ -72,7 +72,7 @@ def view_cart(db: Session, user: User) -> CartResponse:
     if travel is None:
         problems.append(f"{restaurant.name} is in {restaurant.city} and cannot deliver to {user.city}.")
 
-    lines = [CartLine(dish_id=i.dish_id, name=i.dish.name, unit_price=i.dish.price, quantity=i.quantity,
+    lines = [CartLine(dish_id=i.dish_id, name=i.dish.name, spice_level=i.dish.spice_level, unit_price=i.dish.price, quantity=i.quantity,
                       line_total=i.dish.price * i.quantity) for i in items]
     return CartResponse(
         restaurant=RestaurantOut.model_validate(restaurant),

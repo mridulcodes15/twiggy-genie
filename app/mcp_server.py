@@ -20,9 +20,9 @@ from . import cart, catalogue, orders
 from .auth import user_from_token
 from .db import SessionLocal
 from .models import User
-from .schemas import (CartResponse, Cuisine, DishId, DishName, MaxEta, MaxPrice, MaxTotal, MenuResponse, MinRating,
+from .schemas import (CartResponse, Cuisine, DishId, DishName, MaxEta, MaxPrice, MaxTotal, MenuFilters, MenuResponse, MinRating,
                       NewQuantity, OrderId, OrderOut, PlaceOrderResponse, PreviewResponse, Quantity, SearchFilters,
-                      SearchResponse, VegOnly)
+                      SearchResponse, SpiceMax, SpiceMin, VegOnly)
 from .settings import ALLOWED_ORIGINS
 
 INSTRUCTIONS = """\
@@ -73,25 +73,28 @@ mcp = MCPServer(
 @mcp.tool()
 def search_restaurants(dish: DishName | None = None, cuisine: Cuisine | None = None, veg: VegOnly = False,
                        max_price: MaxPrice | None = None, min_rating: MinRating | None = None,
-                       max_eta_minutes: MaxEta | None = None) -> SearchResponse:
-    """Find open restaurants in the user's city that have a dish matching ALL the filters and safe for the user.
-    With `dish`, the matching dishes and their ids are listed too."""
+                       max_eta_minutes: MaxEta | None = None, spice_min: SpiceMin | None = None,
+                       spice_max: SpiceMax | None = None) -> SearchResponse:
+    """Find dishes that match ALL filters and are safe for the user, at open restaurants in their city.
+    Best rated restaurants first. With `dish` all matching dishes are listed, otherwise the best three of each place."""
     filters = SearchFilters(dish=dish, cuisine=cuisine, veg=veg, max_price=max_price, min_rating=min_rating,
-                            max_eta_minutes=max_eta_minutes)
+                            max_eta_minutes=max_eta_minutes, spice_min=spice_min, spice_max=spice_max)
     with _shop() as (db, user):
         return catalogue.search_restaurants(db, user, filters)
 
 
 @mcp.tool()
-def get_menu(restaurant_id: Annotated[str, Field(description="For example R001.")]) -> MenuResponse:
-    """The full menu of one restaurant. Dishes with allowed=false are unsafe for this user; reason says why."""
+def get_menu(restaurant_id: Annotated[str, Field(description="For example R001.")],
+             spice_min: SpiceMin | None = None, spice_max: SpiceMax | None = None) -> MenuResponse:
+    """The menu of one restaurant.
+    Dishes with allowed=false are unsafe for this user; reason says why."""
     with _shop() as (db, user):
-        return catalogue.get_menu(db, user, restaurant_id)
+        return catalogue.get_menu(db, user, restaurant_id, MenuFilters(spice_min=spice_min, spice_max=spice_max))
 
 
 @mcp.tool()
 def add_to_cart(dish_id: DishId, quantity: Quantity = 1) -> CartResponse:
-    """Add a dish to the cart. Adding it again raises the quantity. One restaurant per cart.
+    """Add a dish to the cart, on top of what is there. One restaurant per cart.
     Refused if the dish breaks the user's diet or contains their allergen."""
     with _shop() as (db, user):
         return cart.add_to_cart(db, user, dish_id, quantity)
@@ -113,7 +116,8 @@ def view_cart() -> CartResponse:
 
 @mcp.tool()
 def preview_order(max_total: MaxTotal | None = None) -> PreviewResponse:
-    """Check the cart and get a confirmation_id, valid for 10 minutes. This orders nothing.
+    """Check the cart and its total before ordering. This orders nothing.
+    Returns a confirmation_id, valid for 10 minutes.
     Show the preview to the user and wait for their yes before calling place_order."""
     with _shop() as (db, user):
         return orders.preview_order(db, user, max_total)
