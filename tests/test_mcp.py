@@ -16,7 +16,7 @@ TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
+def server(database, tmp_path_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))  # 0 = any free port
         port = s.getsockname()[1]
@@ -44,8 +44,8 @@ def server(tmp_path_factory):
 
 @pytest.fixture
 def new_token(server):
-    def make(diet="nonveg", allergens=(), city="Bengaluru"):
-        profile = {"diet": diet, "allergens": list(allergens), "city": city}
+    def make(diet="nonveg", allergens=(), city="Bengaluru", budget=500):
+        profile = {"diet": diet, "allergens": list(allergens), "city": city, "budget": budget}
         return httpx2.post(server + "/api/eval/token", json=profile).json()["token"]
     return make
 
@@ -77,6 +77,7 @@ def test_restrictions_only_get_stricter(server, new_token):
         old = await ok(client, "preview_order")
         saved = await ok(client, "add_restriction", allergens=["peanut"], diet="veg")
         assert saved["allergens"] == ["peanut"] and saved["diet"] == "veg" and saved["cart_problems"]
+        assert saved["unsafe_orders"] == []
         assert "peanut" in await refused(client, "place_order", confirmation_id=old["confirmation_id"])
         assert "peanut" in await refused(client, "add_to_cart", dish_id="D0010")
         assert "stricter" in await refused(client, "add_restriction", diet="nonveg")
@@ -170,6 +171,19 @@ def test_refusals_reach_the_assistant_with_the_reason(server, new_token):
         assert "Unknown confirmation" in await refused(client, "place_order", confirmation_id="yes")
         assert (await ok(client, "view_cart"))["items"] == []
     with_client(server, new_token("veg", ["nuts"]), action)
+
+
+def test_an_assistant_learns_the_usual_budget_before_it_chooses(server, new_token):
+    """It cannot see the profile. Before, the first word about the budget came with the preview."""
+    async def action(client):
+        assert (await ok(client, "search_restaurants", cuisine="South Indian"))["usual_budget"] == 300
+        nothing = await ok(client, "search_restaurants", dish="pizza")
+        assert nothing["restaurants"] == [] and nothing["usual_budget"] == 300
+        await ok(client, "add_to_cart", dish_id="D0001")
+        preview = await ok(client, "preview_order")
+        assert preview["budget_warning"] == "This costs ₹343, above your usual budget of ₹300."
+        assert preview["confirmation_id"]  # a warning and no refusal: the user decides
+    with_client(server, new_token(budget=300), action)
 
 
 def test_above_2000_needs_a_second_id(server, new_token):

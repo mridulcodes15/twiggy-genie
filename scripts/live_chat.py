@@ -7,6 +7,7 @@
 Needs GROQ_API_KEY or GEMINI_API_KEY in .env. It uses its own throwaway database, so nothing in twiggy.db or
 Postgres changes. Each run uses up some of the free daily quota.
 """
+import atexit
 import json
 import logging
 import os
@@ -22,8 +23,11 @@ os.environ["DATABASE_URL"] = f"sqlite:///{folder.name}/live.db"  # before the ap
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import prepare_database  # noqa: E402
+
+atexit.register(engine.dispose)  # Windows cannot delete a file that is open, so close it before the folder is deleted
 
 PROFILE = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500, "address": "12 Test Street"}
 if "--jain" in sys.argv:

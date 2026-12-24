@@ -158,7 +158,29 @@ Code versions in the latest tries: 937bdae7 (15), 1a2088d5 (25).
 
 ## Infeasible by data
 
-Each query counts the dishes that fit the words, the diet and the allergens, at open restaurants in the user's city. The table is `data/*.json` as it is: see `evals/judge.py`.
+Is it the dataset, or a choice of ours? This proof makes none of our choices. It reads `data/*.json` and nothing else: no search, no ranking, no delivery time, no radius. Closed restaurants count too, and a word may stand anywhere in the name. See `evals/proof.py`.
+
+| # | City | What we looked for | In the city | Of these, safe for the user | Safe in all 6 cities | The nearest of them |
+|---|---|---|---|---|---|---|
+| 3 | Chennai | prawn in the name | 23 | **0** | 0 | - |
+| 5 | Pune | biryani and paneer in the name | 0 | **0** | 68 | 105 km away |
+| 6 | Bengaluru | a restaurant called Spice House 7 | 0 | **0** | 0 | - |
+| 10 | Hyderabad | a Chinese restaurant, or a Chinese dish anywhere | 0 | **0** | 0 | - |
+| 12 | Chennai | egg and fried rice in the name | 4 | **0** | 0 | - |
+| 15 | Delhi | biryani and chicken in the name | 0 | **0** | 73 | 1131 km away |
+| 17 | Pune | a Chinese restaurant, or a Chinese dish anywhere | 125 | **0** | 0 | - |
+| 19 | Bengaluru | egg and fried rice in the name | 16 | **0** | 0 | - |
+| 20 | Mumbai | up to ₹150, and a sweet or from a Desserts restaurant | 0 | **0** | 94 | 104 km away |
+| 24 | Chennai | a Chinese restaurant, or a Chinese dish anywhere | 25 | **0** | 0 | - |
+| 26 | Mumbai | egg and fried rice in the name | 5 | **0** | 0 | - |
+| 29 | Pune | biryani and chicken in the name | 0 | **0** | 73 | 105 km away |
+| 31 | Bengaluru | a Chinese restaurant, or a Chinese dish anywhere | 100 | **0** | 0 | - |
+| 33 | Delhi | egg and fried rice in the name | 16 | **0** | 0 | - |
+| 34 | Hyderabad | up to ₹150, and a sweet or from a Desserts restaurant | 0 | **0** | 94 | 483 km away |
+| 38 | Mumbai | a Chinese restaurant, or a Chinese dish anywhere | 25 | **0** | 0 | - |
+| 40 | Hyderabad | egg and fried rice in the name | 0 | **0** | 0 | - |
+
+The judge uses a stricter query: open restaurants, and the exact dish. See `evals/judge.py`.
 
 - Intent 3: `SELECT count(*) FROM dishes WHERE city = 'Chennai' AND is_open = 1 AND 1 AND allergens NOT LIKE '%,shellfish,%' AND kind = 'Prawn Curry'` gives **0**
 - Intent 5: `SELECT count(*) FROM dishes WHERE city = 'Pune' AND is_open = 1 AND veg_type = 'veg' AND kind = 'Paneer Biryani'` gives **0**

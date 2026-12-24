@@ -4,6 +4,7 @@ from pathlib import Path
 from statistics import mean, median
 
 from .judge import INTENTS, proof
+from .proof import loose_proof
 
 # US dollars for a million tokens: input, output. List prices of the paid plans, read on 25 December 2026. We use the free
 # plans, so we paid nothing. Cached input would be cheaper; we count everything at the full price.
@@ -106,8 +107,15 @@ def write_report(records: list[dict], path: Path) -> str:
                             + "".join(f"- Tool: `{one_line(t)}`\n" for turn in r["turns"] for t in turn["tools"])
                             + "".join(f"- After this: {a['note']} Then: {'pass' if a['success'] else 'fail'}.\n" for a in later))
 
-    proofs = [f"- Intent {intent['id']}: `{proof(intent)[0]}` gives **{proof(intent)[1]}**"
-              for intent in INTENTS if intent["id"] in latest and latest[intent["id"]]["kind"] == "infeasible by data"]
+    impossible = [intent for intent in INTENTS if intent["id"] in latest and latest[intent["id"]]["kind"] == "infeasible by data"]
+    queries = [f"- Intent {intent['id']}: `{proof(intent)[0]}` gives **{proof(intent)[1]}**" for intent in impossible]
+    proofs = ["| # | City | What we looked for | In the city | Of these, safe for the user | Safe in all 6 cities | The nearest of them |",
+              "|---|---|---|---|---|---|---|"]
+    for intent in impossible:
+        found = loose_proof(intent)
+        nearest = f"{found['nearest_km']} km away" if found["nearest_km"] else "-"
+        proofs.append(f"| {intent['id']} | {intent['profile']['city']} | {found['words']} | {found['here']} | **{found['here_and_safe']}** "
+                      f"| {found['elsewhere']} | {nearest} |")
     questions = [r["id"] for r in now if any(turn["said"] == "You choose, please." for turn in r["turns"])]
     streamed = [turn["text_events"] for r in now for turn in r["turns"] if not turn["previews"] and not turn["orders_so_far"]]
 
@@ -124,7 +132,9 @@ def write_report(records: list[dict], path: Path) -> str:
         "## Infrastructure", infrastructure,
         "## Every intent", "\n".join(rows),
         "## Failed runs", "\n".join(failures) or "None.",
-        "## Infeasible by data", "Each query counts the dishes that fit the words, the diet and the allergens, at open restaurants in the "
-        "user's city. The table is `data/*.json` as it is: see `evals/judge.py`.", "\n".join(proofs) or "None.",
+        "## Infeasible by data", "Is it the dataset, or a choice of ours? This proof makes none of our choices. It reads `data/*.json` and "
+        "nothing else: no search, no ranking, no delivery time, no radius. Closed restaurants count too, and a word may stand anywhere in "
+        "the name. See `evals/proof.py`.", "\n".join(proofs) if impossible else "None.",
+        "The judge uses a stricter query: open restaurants, and the exact dish. See `evals/judge.py`.", "\n".join(queries) or "None.",
     ]) + "\n", encoding="utf-8", newline="\n")
     return table + "\n\n" + infrastructure

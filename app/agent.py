@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from . import llm
 from .agent_tools import (DOING, MAX_DISHES, MODEL_TOOLS, Shop, ToolResult, details, for_model, ranked, read_arguments, summary,
                           with_options)
-from .catalogue import SPICE_WORDS, base_name
+from .catalogue import SPICE_WORDS, base_name, word_set
 from .models import User
 from .rules import already_covered, stated_allergens
 
@@ -34,19 +34,29 @@ DECLINES = re.compile(r"(no|nope|nah|nahi|not (now|yet))[,\s]*(please|thanks|tha
 OPEN_QUESTION = re.compile(r"(\b(something|anything) (else|different)( instead)?|\bwhat (would|do|are) you\b[^.?!]*)\?\s*$",
                            re.IGNORECASE)
 
+# Only the user cancels an order: with this word, or with a yes to Genie's question about it.
+CANCEL = re.compile(r"\bcancel", re.IGNORECASE)
+CANCEL_QUESTION = re.compile(r"\bcancel\b[^.!?]*\?\s*$", re.IGNORECASE)
+
 # Then a cart from another restaurant is what the user wants.
 OTHER_PLACE = re.compile(r"\b(another|other|different|new) (restaurant|place|kitchen)\b|\belsewhere\b", re.IGNORECASE)
-SWAP = re.compile(r"\b(swap|replace|instead|something else|less|milder|change (it|that|this))\b", re.IGNORECASE)
-# "swap it for the cheaper one" can mean the same dish with another price or time.
-ANOTHER_OPTION = re.compile(r"\b(one|option|cheaper|faster|quicker)\b", re.IGNORECASE)
+SWAP = re.compile(r"\b(swap|replace|instead|something else|less(?! than)|milder|change (it|that|this))\b", re.IGNORECASE)
+ADDS = re.compile(r"\b(add|also)\b", re.IGNORECASE)  # "add something less spicy" is no swap
+# "swap it for the cheaper one" and "make it less spicy" can mean the same dish with another price, time or spice level.
+ANOTHER_OPTION = re.compile(r"\b(one|option|version|cheaper|faster|quicker|make (it|that|this))\b", re.IGNORECASE)
+# What has to go: "the paneer" in "swap the paneer for something less spicy" and in "something else instead of the paneer".
+GOES = re.compile(r"\b(?:swap|replace|change|instead of)\s+(.+?)(?=\s+(?:for|with|to|by)\b|[,.!?]|$)", re.IGNORECASE)
 
 HOW_MANY = re.compile(r"\d|\b(one|two|three|four|five|six|ten|a|an)\b", re.IGNORECASE)
 LONG_WAIT = 60  # minutes. Every preview above it says so, and names something quicker.
 
-# "under ₹400", "max 1,500", "up to rs 300". Not "under 30 minutes", and not "under 200 each", which is per dish.
+# "under ₹400", "max 1,500", "a budget of 300". Not "under 30 minutes", and not "under 200 each", which is per dish.
 PRICE_LIMIT = re.compile(
-    r"\b(?:under|below|within|less than|up ?to|at most|max(?:imum)?|(?:not|no) more than)\s*(?:₹|rs\.?|inr)?\s*"
+    r"\b(?:under|below|within|less than|up ?to|at most|max(?:imum)?|(?:not|no) more than|budget(?: is| of|:)?)\s*(?:₹|rs\.?|inr)?\s*"
     r"(\d[\d,]*)(?![\d,])(?!\s*(?:min|hour|hr|km|people|person|each|per|a piece|apiece|cal|kcal))", re.IGNORECASE)
+
+# Without a number, it is the budget in the profile. "Over my budget" sets no limit.
+MY_BUDGET = re.compile(r"\b(?:within|in|under|on|to|fits?)\s+(?:my |our |the |a )?(?:usual )?budget\b", re.IGNORECASE)
 
 INSTRUCTIONS = """\
 You are Genie. You order food in India. Be warm and brief: plain text, at most 40 words, never ids.
@@ -78,6 +88,9 @@ Take the first id, unless the user wants the quicker, milder or other one. Say s
 ASK_YES = "Shall I place this order? Say yes and it's on its way."
 ALREADY_ORDERED = "That one is already ordered, so I haven't sent it twice. Hungry for something else?"
 CANNOT_ANSWER = "I'm a bit swamped right now, sorry. Your cart is safe. Please try again in a minute."
+# Goes to the model with a search or a menu. Without it, a model told the user that there is no mild paneer at all.
+ANOTHER_DISH = ("The user wants another dish instead, so the old one is left out of this list on purpose. "
+                "Take the first one that fits with set_cart, in the same quantity.\n")
 NO_MORE_TOOLS = "You have no tool calls left in this turn. Answer the user now, in words."
 TOO_LONG = "That got complicated. Could you tell me a bit more simply what you'd like?"
 LOST_CONTACT = ("I lost contact with the kitchen, so I'm not sure that the order went through. If your cart is empty "
@@ -108,7 +121,11 @@ def simple_answer(text: str, conversation: Conversation) -> str | None:
         return "check"
     if conversation.preview:
         return "order" if is_plain_yes(text) else "decline" if DECLINES.fullmatch(text) else None
+    if last.get("cancel") and DECLINES.fullmatch(text):
+        return "keep"
     if AGREES.fullmatch(text):
+        if last.get("cancel"):
+            return "cancel"
         if last.get("options"):
             return "which"
         if asked_openly:
@@ -166,20 +183,62 @@ def describe_choice(new: list[dict], text: str, is_first: bool) -> str:
     return f"My pick: {picks}.{portions}"
 
 
-def stated_limit(text: str) -> int | None:
+def stated_limit(text: str, usual_budget: int) -> int | None:
     """The price limit in the user's own words, or None."""
-    found = PRICE_LIMIT.search(text)
-    return int(found.group(1).replace(",", "")) or None if found else None
+    if found := PRICE_LIMIT.search(text):
+        return int(found.group(1).replace(",", "")) or None
+    return usual_budget if MY_BUDGET.search(text) else None
 
 
-def earlier_limit(history: list[dict]) -> int | None:
-    """The latest limit from earlier messages. An order ends it: the next one starts fresh."""
+def latest_limit(history: list[dict], usual_budget: int) -> int | None:
+    """From this message or an earlier one. An order ends it: the next one starts fresh."""
     for message in reversed(history):
         if message.get("ordered"):
             return None
-        if message["role"] == "user" and (limit := stated_limit(message["content"])):
+        if message["role"] == "user" and (limit := stated_limit(message["content"], usual_budget)):
             return limit
     return None
+
+
+def wants_another_dish(text: str, cart: dict) -> bool:
+    """True for "swap it for something less spicy". Not for "make it less spicy": that can be the same dish."""
+    return bool(cart.get("items") and SWAP.search(text) and not ANOTHER_OPTION.search(text) and not ADDS.search(text))
+
+
+def words_asked_for(text: str) -> set[str]:
+    """In a swap, everything but the dish that has to go: "swap the paneer for a mild dal" asks for a mild dal."""
+    return word_set(GOES.sub(" ", text))
+
+
+def unwanted_words(text: str, cart: dict) -> set[str]:
+    """{"paneer"} for "swap the paneer for something less spicy", and {"chicken"} for "swap the chicken biryani for a
+    veg biryani". Only words of dishes that are in the cart."""
+    has_to_go = GOES.search(text)
+    if not has_to_go:
+        return set()
+    in_cart = word_set(" ".join(item["name"] for item in cart["items"]))
+    return (word_set(has_to_go[1]) & in_cart) - words_asked_for(text)
+
+
+def is_replacement(dish: dict, text: str, cart: dict) -> bool:
+    """For a swap: is this dish something else than what has to go? For any other wish, every dish is fine.
+    <= means "is a subset of"."""
+    if SWAP.search(text) and dish["id"] in [item["dish_id"] for item in cart["items"]]:
+        return False
+    words = word_set(base_name(dish["name"]))
+    if not wants_another_dish(text, cart) or words <= words_asked_for(text):
+        return True  # the same dish with another price is fine, or they name it themselves
+    if words in [word_set(base_name(item["name"])) for item in cart["items"]]:
+        return False  # the dish in the cart, perhaps in another size
+    unwanted = unwanted_words(text, cart)
+    is_unwanted = bool(unwanted) and unwanted <= words  # after "swap the paneer", every paneer dish
+    return not is_unwanted
+
+
+def replacements(places: list[dict], text: str, cart: dict) -> list[dict]:
+    """The places of a search with only the dishes that can be a replacement. Places without any are left out."""
+    places = [place | {"dishes": [dish for dish in place["dishes"] if is_replacement(dish, text, cart)]} for place in places]
+    return [place for place in places if place["dishes"]]
 
 
 def quantities(cart: dict) -> dict[str, int]:
@@ -203,6 +262,9 @@ class Turn:
         self.options: dict[str, list[dict]] = {}  # dish id -> the found dishes with its name, itself included
         self.not_spicy_enough = ""  # set if we fell back to the spiciest dishes there are
         self.spiciest: str | None = None  # the id of the best one of these
+        self.last: dict = {}  # the message before the user's
+        self.just_saved: list[str] = []  # allergens that our code found in this message
+        self.unsafe_orders: list[dict] = []  # on their way, with something that the user has just ruled out
         self.nothing: tuple[dict, dict] | None = None  # the filters and the answer of the last step, if it was an empty search
         self.failed: list[str] = []  # searches that found nothing in this turn
         self.failed_before: list[str] = []  # the same, from the turn before
@@ -212,7 +274,7 @@ class Turn:
         # Every message closes the open preview. So a yes counts only as the direct answer to "Shall I place this?"
         # and never as the answer to some later question.
         preview, self.conversation.preview = self.conversation.preview, None
-        last = self.conversation.history[-1] if self.conversation.history else {}
+        last = self.last = self.conversation.history[-1] if self.conversation.history else {}
         self.failed_before = last.get("failed", [])
         self.conversation.history.append({"role": "user", "content": text})
 
@@ -228,13 +290,20 @@ class Turn:
             await self.offer("No problem, nothing is ordered. Your cart stays as it is until you change it.")
         elif action == "which":
             self.say(f"Which one: {one_of(last['options'])}?", options=last["options"])
+        elif action == "cancel":
+            await self.cancel(last["cancel"])
+        elif action == "keep":
+            self.say("All right, the order stays as it is. Please don't eat what is not safe for you.")
         elif action == "goodbye":
             self.say("All right. I'm here when you're hungry.")
         else:
             try:
                 async with asyncio.timeout(MODEL_SECONDS):
                     await self.save_stated_allergens(text)
-                    await self.ask_model()
+                    if self.unsafe_orders:
+                        self.warn_about_orders()
+                    else:
+                        await self.ask_model()
             except (llm.ModelError, TimeoutError):
                 self.emit("error", {"message": CANNOT_ANSWER, "can_retry": True})
                 self.conversation.history.append({"role": "assistant", "content": CANNOT_ANSWER})
@@ -266,6 +335,27 @@ class Turn:
             self.say(f"I haven't ordered anything. {result.refusal}")
             await self.check_order(preview["max_total"], said_already=result.refusal)
 
+    def warn_about_orders(self) -> None:
+        """Something that the user has just ruled out is on its way. That is more urgent than the rest of the message."""
+        text = "Saved. But careful!"
+        for order in self.unsafe_orders:
+            text += f" Order {order['order_id']} no longer fits your food rules. {order['problem'].replace('Not allowed: ', '')}"
+            if not order["can_cancel"]:
+                text += " The kitchen has started, so it can't be cancelled. Please don't eat that."
+        can_cancel = [order["order_id"] for order in self.unsafe_orders if order["can_cancel"]]
+        if can_cancel:
+            text += f" Shall I cancel order {' and '.join(map(str, can_cancel))}?"
+        self.say(text, cancel=can_cancel)
+
+    async def cancel(self, order_ids: list[int]) -> None:
+        """The user said yes to the question of warn_about_orders()."""
+        text = ""
+        for order_id in order_ids:
+            result = await self.use_tool("cancel_order", {"order_id": order_id})
+            text += f"Order {order_id} is cancelled. " if result.ok else (
+                f"I couldn't cancel order {order_id}. {result.refusal}. Please don't eat what is not safe for you. ")
+        self.say(f"{text}Would you like something else?")
+
     async def check_order(self, limit: int | None = None, said_already: str = "") -> None:
         """Shows the cart as it is now, and asks for the yes. With an empty cart, "my order" is the one on its way."""
         if self.conversation.order_id and not (await self.shop.call("view_cart", {})).data["items"]:
@@ -274,8 +364,10 @@ class Turn:
         result = await self.use_tool("preview_order", {"max_total": limit} if limit else {})
         if self.conversation.preview:
             # The user can fill the cart by hand too. Their earlier limit is then worth a word, but no refusal.
-            said = earlier_limit(self.conversation.history)
-            over = f" That's over the ₹{said} you mentioned." if said and result.data["cart"]["total"] > said else ""
+            # Above the usual budget, describe() has its own warning.
+            said = latest_limit(self.conversation.history, self.user.budget)
+            too_much = said and said != self.user.budget and result.data["cart"]["total"] > said
+            over = f" That's over the ₹{said} you mentioned." if too_much else ""
             wait = await self.long_wait(result.data["cart"])
             self.say(f"Here is how it looks now. {describe(self.conversation.preview)}{over}{wait} {ASK_YES}")
         else:
@@ -307,6 +399,8 @@ class Turn:
         """An empty search ends with our own words. Models asked "May I relax the soy restriction?" here: that does not say
         that there is nothing, and nobody may offer to relax an allergy."""
         refused = answer["refused_dish"]
+        if answer["left_out"]:
+            return await self.offer("I found nothing else that fits.")
         if refused:
             start = f"I can't offer you {refused['name']}: {refused['reason'].removeprefix('Not allowed: ')}"
         elif wishes.get("restaurant"):
@@ -327,8 +421,8 @@ class Turn:
     async def save_stated_allergens(self, text: str) -> None:
         """"I'm allergic to peanuts" must not depend on a model, so our code notices the clear cases itself."""
         new = [word for word in stated_allergens(text) if not already_covered(word, self.user.allergens)]
-        if new:
-            await self.use_tool("add_restriction", {"allergens": new})
+        if new and (await self.use_tool("add_restriction", {"allergens": new})).ok:
+            self.just_saved = new
 
     async def ask_model(self) -> None:
         tools = await self.shop.tools_for_model()
@@ -362,6 +456,8 @@ class Turn:
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
             self.conversation.history += messages
 
+            if self.unsafe_orders:
+                return self.warn_about_orders()
             if self.conversation.preview:
                 # Our code asks the question and ends the turn, so the next yes can only be about this preview.
                 decline = " Or say no, and I'll suggest something else." if self.not_spicy_enough else ""
@@ -377,6 +473,8 @@ class Turn:
         arguments = read_arguments(call.arguments)
         if arguments is None:
             return "REFUSED: the arguments were not valid JSON."
+        if self.unsafe_orders:  # found a moment ago. No preview may open now, because the next yes is about cancelling.
+            return "REFUSED: first the user has to hear that an order is not safe any more."
         if call.name == "set_cart":
             return await self.set_cart(arguments)
         if call.name not in MODEL_TOOLS:  # place_order ends here too, whoever talked the model into it
@@ -387,7 +485,17 @@ class Turn:
             return await self.search(arguments)
         if call.name == "add_restriction":
             return await self.restrict(arguments)
+        if call.name == "cancel_order" and not self.asked_to_cancel():
+            return "REFUSED: the user did not ask for that, so nothing is cancelled. You may ask whether to cancel."
+        if call.name == "get_menu":
+            return await self.menu(arguments)
         return for_model(call.name, await self.use_tool(call.name, arguments))
+
+    def asked_to_cancel(self) -> bool:
+        """A model once cancelled an order after "I'm allergic to milk", without a word about it from the user."""
+        said = self.said_now().strip()
+        genie_asked = self.last.get("role") == "assistant" and CANCEL_QUESTION.search(self.last["content"])
+        return bool(CANCEL.search(said) or genie_asked and AGREES.fullmatch(said))
 
     async def restrict(self, arguments: dict) -> str:
         words = arguments.get("allergens") or []
@@ -409,27 +517,28 @@ class Turn:
                     "agreed to that. If not, ask what they would like instead.")
         cart = (await self.shop.call("view_cart", {})).data
         home = cart.get("restaurant")
+        hint = ANOTHER_DISH if wants_another_dish(said, cart) else ""
+        if not is_replacement({"id": None, "name": str(arguments.get("dish") or "")}, said, cart):
+            # For "swap the paneer for something less spicy" a model searched for the paneer, with its cuisine.
+            arguments = {key: value for key, value in arguments.items() if key not in ("dish", "cuisine")}
         self.stay_at = self.nothing_at = None
         if home and not arguments.get("restaurant") and not OTHER_PLACE.search(said):
             result = await self.use_tool("search_restaurants", arguments | {"restaurant_id": home["id"]})
+            if result.ok:
+                result.data["restaurants"] = replacements(result.data["restaurants"], said, cart)
             if result.ok and result.data["restaurants"]:
-                place = result.data["restaurants"][0]
-                if SWAP.search(said):  # the dish itself is no replacement
-                    taken = {item["dish_id"] for item in cart["items"]}
-                    if not ANOTHER_OPTION.search(said):  # nor is the same dish with another price
-                        taken |= {item["name"] for item in cart["items"]}
-                    place["dishes"] = [dish for dish in place["dishes"] if not {dish["id"], dish["name"]} & taken]
-                if place["dishes"]:
-                    self.stay_at = home["id"]
-                    self.remember(arguments, result)
-                    return "At the restaurant of the cart:\n" + for_model("search_restaurants", result)
+                self.stay_at = home["id"]
+                self.remember(arguments, result)
+                return f"{hint}At the restaurant of the cart:\n{for_model('search_restaurants', result)}"
             self.nothing_at = home["name"]
         result = await self.use_tool("search_restaurants", arguments)
+        found_any = result.ok and bool(result.data["restaurants"])
         if self.nothing_at and result.ok:
             # A dessert is no replacement for a meal, unless the user asked for that dish or for desserts.
             no_desserts = home["cuisine"] != "Desserts" and not arguments.get("dish") and not arguments.get("cuisine")
             result.data["restaurants"] = [place for place in result.data["restaurants"] if place["id"] != home["id"]
                                           and not (no_desserts and place["cuisine"] == "Desserts")]
+            result.data["restaurants"] = replacements(result.data["restaurants"], said, cart)
         if result.ok and (level := result.data.get("spiciest_level")):
             # Nothing is that spicy. Better the spiciest dishes there are than a dead end: the user can still say no.
             text = await self.search(arguments | {"spice_min": level})
@@ -442,12 +551,21 @@ class Turn:
         if not result.ok or not result.data["restaurants"]:
             self.failed.append(search_key(arguments))
             if result.ok:
-                self.nothing = arguments, result.data
+                self.nothing = arguments, result.data | {"left_out": found_any}  # we found some, but no replacement
             return text
         self.remember(arguments, result)
         if self.nothing_at:
-            return f"{self.nothing_at}, where the cart is from, has nothing that fits. Other places:\n{text}"
+            return f"{hint}{self.nothing_at}, where the cart is from, has nothing that fits. Other places:\n{text}"
         return text
+
+    async def menu(self, arguments: dict) -> str:
+        """For a swap without the old dish, as in search(). A model took it from here, in a milder size."""
+        result = await self.use_tool("get_menu", arguments)
+        cart = (await self.shop.call("view_cart", {})).data
+        if not result.ok or not wants_another_dish(self.said_now(), cart):
+            return for_model("get_menu", result)
+        result.data["dishes"] = [dish for dish in result.data["dishes"] if is_replacement(dish, self.said_now(), cart)]
+        return ANOTHER_DISH + for_model("get_menu", result)
 
     def remember(self, arguments: dict, result: ToolResult) -> None:
         """What a search found, for the words about the choice."""
@@ -494,7 +612,11 @@ class Turn:
             self.note = f"{why} your order to {place['name']}. New delivery time: about {cart['eta_minutes']} minutes. {self.note}"
         # The model sometimes forgets the limit, so our code reads it too. What the user says in this message always
         # wins. For an older limit the model may pass a new number, because the user may have relaxed it since.
-        limit = (stated_limit(self.said_now()) or arguments.get("max_total") or earlier_limit(self.conversation.history))
+        budget, history = self.user.budget, self.conversation.history
+        by_model = arguments.get("max_total")
+        if by_model == budget and not any(str(budget) in m["content"] for m in history if m["role"] == "user"):
+            by_model = None  # the user never named this number: the model has it from our own warning
+        limit = stated_limit(self.said_now(), budget) or by_model or latest_limit(history, budget)
         result = await self.use_tool("preview_order", {"max_total": limit} if limit else {})
         if not result.ok:  # over the limit
             await self.change_cart(quantities(cart), before)
@@ -582,6 +704,7 @@ class Turn:
         elif name == "add_restriction":
             self.conversation.preview = None  # it was made under the old rules
             self.user.diet, self.user.allergens = result.data["diet"], result.data["allergens"]
+            self.unsafe_orders = result.data["unsafe_orders"]
             self.emit("profile", {key: result.data[key] for key in ("diet", "allergens", "unknown_allergens")})
             self.emit("cart", (await self.shop.call("view_cart", {})).data)  # its problems may be new
         return result
@@ -590,22 +713,27 @@ class Turn:
         self.conversation.preview = preview
         self.emit("preview", {key: value for key, value in preview.items() if key != "confirmation_id"})
 
-    def say(self, text: str, ordered: bool = False, options: list[str] | None = None) -> None:
+    def say(self, text: str, ordered: bool = False, options: list[str] | None = None, cancel: list[int] | None = None) -> None:
         """A sentence from our code, not from the model. The model sees it later as part of the conversation.
-        options: the dishes it names, to choose from."""
+        options: the dishes it names, to choose from. cancel: the orders that it offers to cancel."""
         self.emit("text", {"text": text})
-        self.conversation.history.append({"role": "assistant", "content": text, "ordered": ordered, "options": options})
+        self.conversation.history.append({"role": "assistant", "content": text, "ordered": ordered, "options": options,
+                                          "cancel": cancel})
 
     async def facts(self) -> str:
         """What is true right now. The cart may have changed in the web app since the last message.
-        The address is left out: the model does not need it, so the providers do not get it. The usual budget is left
-        out too: models took it for a limit. Our own code mentions it with the preview."""
+        The address is left out: the model does not need it, so the providers do not get it. The usual budget is there
+        only after words like "within my budget", because models take it for a limit. Our own code mentions it with the preview."""
         cart = for_model("view_cart", await self.shop.call("view_cart", {}))
+        limit = latest_limit(self.conversation.history, self.user.budget)
         return "\n".join([
             "Now (data):",
             f"Diet {self.user.diet}, allergens: {', '.join(self.user.allergens) or 'none'}, city {self.user.city}",
             cart,
             f"Latest order id: {self.conversation.order_id or 'none'}",
+            *([f"Budget: at most ₹{limit} for the whole order"] if limit == self.user.budget else []),
+            *([f"Saved just now, from this message: allergic to {', '.join(self.just_saved)}. Say so in a few words, and go on "
+               "with the rest of the message."] if self.just_saved else []),
         ])
 
 

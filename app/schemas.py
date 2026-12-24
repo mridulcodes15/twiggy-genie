@@ -40,11 +40,18 @@ class RestrictionRequest(BaseModel):
     diet: Diet | None = None
 
 
+class UnsafeOrder(BaseModel):
+    order_id: int
+    problem: str  # which dish, and why
+    can_cancel: bool
+
+
 class RestrictionResponse(BaseModel):
     diet: Diet
     allergens: list[str]
     unknown_allergens: list[str]  # our data cannot check these, so now every dish is refused
     cart_problems: list[str]  # dishes in the cart that are no longer allowed
+    unsafe_orders: list[UnsafeOrder]  # orders on their way with a dish that is no longer allowed
 
 
 class Location(BaseModel):
@@ -187,6 +194,8 @@ class SearchResult(RestaurantOut):
 
 
 class SearchResponse(BaseModel):
+    usual_budget: int = Field(default=0, description="What this user normally spends on one whole order, in rupees. "
+                              "Stay within it, or ask before you go above it.")
     restaurants: list[SearchResult]
     note: str | None = None  # says why the list is empty
     refused_dish: MenuDish | None = None  # the list is empty because this dish is not safe for the user

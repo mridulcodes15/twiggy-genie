@@ -4,7 +4,7 @@ The chat, cart and tracking page. It talks to the backend in `app/`. All decisio
 
 ## Run it
 
-The easiest way starts the backend too. See the [main README](../README.md#run-the-whole-app). For the page alone:
+The easiest way starts the backend too. See the [main README](../README.md#run-locally). For the page alone:
 
 ```powershell
 npm install
@@ -32,7 +32,7 @@ For a chat without a language model but with everything else real, use the pract
 | `swap it for something less spicy` | A swap at the same restaurant |
 | `yes` | The order and its tracking |
 | Lemon rice, please (with the peanut allergy) | A refusal with the reason |
-| `I'm allergic to milk` | The profile gets stricter at once |
+| `I'm allergic to milk` | The profile gets stricter at once. An order on its way with dairy gets a warning |
 | Paneer for 10 at the office | Above ₹2,000: a second question |
 
 ## Where things are
@@ -48,5 +48,3 @@ For a chat without a language model but with everything else real, use the pract
 | `src/lib/location.ts`, `demo.ts` | Asking the browser for a location; the three demo cards |
 | `src/app/page.tsx` | Puts the screens together |
 | `src/components/` | One file per part of the screen, each with its own CSS file |
-
-Screenshots are in `screenshots/` (not in git).

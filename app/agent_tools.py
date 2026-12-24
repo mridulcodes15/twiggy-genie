@@ -10,6 +10,7 @@ from mcp.client.streamable_http import streamable_http_client
 from .catalogue import SPICE_WORDS, by_name, worth
 from .mcp_server import mcp_app
 from .schemas import MenuDish
+from .simulator import FINISHED
 
 TOOL_SECONDS = 15
 
@@ -185,8 +186,9 @@ def for_model(name: str, result: ToolResult) -> str:
     elif name == "preview_order":
         lines = _cart_lines(data["cart"])
     elif name in ("track_order", "cancel_order"):
-        lines = [f"Order {data['id']}, {data['restaurant_name']}, ₹{data['total']}: {STATUS_WORDS[data['status']]}, "
-                 f"{data['minutes_left']} min left, can cancel: {'yes' if data['can_cancel'] else 'no'}"]
+        lines = [f"Order {data['id']}, {data['restaurant_name']}, ₹{data['total']}: {STATUS_WORDS[data['status']]}"]
+        if data["status"] not in FINISHED:  # "cancelled, can cancel: no" made a model say that cancelling had failed
+            lines[0] += f", {data['minutes_left']} min left, can {'still' if data['can_cancel'] else 'no longer'} be cancelled"
     else:
         lines = _cart_lines(data)
     return "\n".join(lines) or "Nothing found."

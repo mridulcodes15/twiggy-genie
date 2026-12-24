@@ -11,6 +11,7 @@ ACCEPTED_AFTER_MINUTES = 1
 PREPARING_AFTER_MINUTES = 2
 
 CAN_CANCEL = ("PLACED", "ACCEPTED")  # once cooking starts it is too late
+FINISHED = ("DELIVERED", "CANCELLED")
 
 
 def minutes_passed(order: Order, now: int) -> float:

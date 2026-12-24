@@ -9,17 +9,18 @@ import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from . import clock
 from .auth import current_user
 from .cart import cart_items, lock_user, view_cart
 from .db import get_db
-from .models import CartItem, Confirmation, Order, OrderItem, Restaurant, User
+from .models import CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, User
+from .rules import dish_allowed
 from .schemas import (CartResponse, OrderId, OrderLine, OrderOut, PlaceOrderRequest, PlaceOrderResponse,
-                      PreviewRequest, PreviewResponse)
-from .simulator import CAN_CANCEL, minutes_passed, order_status
+                      PreviewRequest, PreviewResponse, UnsafeOrder)
+from .simulator import CAN_CANCEL, FINISHED, minutes_passed, order_status
 
 CONFIRMATION_SECONDS = 10 * 60
 HIGH_VALUE_RUPEES = 2000  # orders ABOVE this need a second confirmation
@@ -171,10 +172,24 @@ def cancel_order(db: Session, user: User, order_id: int) -> OrderOut:
     return _order_out(db, order)
 
 
+def unsafe_orders(db: Session, user: User) -> list[UnsafeOrder]:
+    """Orders on their way with a dish that is no longer allowed: the food rules became stricter after the order."""
+    found = []
+    for order in db.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.id)):
+        status = order_status(order, clock.now())
+        if status in FINISHED:
+            continue
+        problems = [f"{item.name}: {reason}" for item in order.items
+                    if (reason := dish_allowed(db.get(Dish, item.dish_id), user).reason)]
+        if problems:
+            found.append(UnsafeOrder(order_id=order.id, problem=" ".join(problems), can_cancel=status in CAN_CANCEL))
+    return found
+
+
 def _order_out(db: Session, order: Order) -> OrderOut:
     now = clock.now()
     status = order_status(order, now)
-    finished = status in ("DELIVERED", "CANCELLED")
+    finished = status in FINISHED
     return OrderOut(
         id=order.id,
         status=status,

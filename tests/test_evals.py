@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app import llm
-from evals import judge, report, run
+from evals import judge, proof, report, run
 
 INTENTS = {intent["id"]: intent for intent in judge.INTENTS}
 JUDGE = (Path(judge.__file__)).read_text(encoding="utf-8")
@@ -234,3 +234,38 @@ def test_the_report_keeps_failed_runs_and_counts_infrastructure_apart(spicy, tmp
     assert "ordered something else" in text and "After this: Fixed the search. Then: pass." in text
     assert report.cost(fail) == pytest.approx(0.33 + 0.71)
     assert "$1.04" in table
+
+
+# ---------- Impossible because of the dataset, and not because of a choice of ours ----------
+
+IMPOSSIBLE = [intent for intent in judge.INTENTS if judge.kind_of(intent) == "infeasible by data"]
+
+
+@pytest.mark.parametrize("intent", IMPOSSIBLE, ids=lambda intent: str(intent["id"]))
+def test_the_looser_proof_finds_nothing_either(intent):
+    found = proof.loose_proof(intent)
+    assert found["here_and_safe"] == 0
+    # Dishes elsewhere are in another city, so no radius of ours hides them.
+    assert found["nearest_km"] is None or found["nearest_km"] > 100
+
+
+def test_the_looser_proof_can_find_things():
+    """With another city or no allergy the same wish is possible, so a zero means something."""
+    profile = {"diet": "nonveg", "allergens": [], "city": "Mumbai"}
+    for text in proof.NAMED:
+        found = proof.loose_proof({"text": text, "profile": profile})
+        assert found["elsewhere"] > 0 or "Spice House 7" in text
+
+
+def test_every_dish_of_a_chinese_restaurant_counts_as_chinese():
+    names = {d["words"] for d in proof.DISHES if d["place"]["cuisine"] == "Chinese"}
+    assert all(any(word in name for word in proof.CHINESE) for name in names)
+    sweets = {d["words"] for d in proof.DISHES if d["place"]["cuisine"] == "Desserts"}
+    assert all(any(word in name for word in proof.SWEET) for name in sweets)
+
+
+def test_the_proof_uses_nothing_of_ours():
+    source = Path(proof.__file__).read_text(encoding="utf-8")
+    imports = [line for line in source.splitlines() if line.startswith(("import", "from"))]
+    assert imports == ["import json", "import math", "from pathlib import Path"]
+

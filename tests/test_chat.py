@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app import chat, llm
-from app.agent import ALREADY_ORDERED, ASK_YES, MAX_HISTORY_LETTERS, MAX_STEPS, NO_MORE_TOOLS, is_plain_yes, recent, stated_limit
+from app.agent import ALREADY_ORDERED, ANOTHER_DISH, ASK_YES, MAX_HISTORY_LETTERS, MAX_STEPS, NO_MORE_TOOLS, is_plain_yes, recent, stated_limit, \
+    wants_another_dish
 from app.agent_tools import DOING, TRIED, ToolResult, for_model, summary
 from app.models import ChatUsage, Dish, StoredConversation
 
@@ -465,9 +466,43 @@ def test_spicy_under_400_acts(client, talk, login, model):
 @pytest.mark.parametrize("text, limit", [
     ("Something spicy under ₹400", 400), ("order something spicy under 300 that arrives in 30 minutes", 300),
     ("max Rs. 1,500 please", 1500), ("up to 250", 250), ("no more than 99", 99), ("dosa in under 30 minutes", None),
-    ("under 200 each", None), ("under 300 minutes", None), ("2 dosas", None), ("under 0", None)])
+    ("under 200 each", None), ("under 300 minutes", None), ("2 dosas", None), ("under 0", None),
+    ("a budget of 300", 300), ("my budget is ₹1,200", 1200), ("dinner for two, budget: 600", 600), ("in a budget of rs 250", 250),
+    # Without a number it is the one in the profile, here 500.
+    ("something spicy within my budget", 500), ("dinner in budget", 500), ("I'm on a budget", 500), ("it should fit my usual budget", 500),
+    ("it can go over my budget", None), ("change my budget", None), ("do I have a budget?", None)])
 def test_the_limit_in_the_users_words(text, limit):
-    assert stated_limit(text) == limit
+    assert stated_limit(text, usual_budget=500) == limit
+
+
+def test_within_my_budget_means_the_one_in_the_profile(talk, login, shop, model):
+    """The model gets the number only now, and our code keeps to it. D0001 costs ₹343, D0005 is cheaper."""
+    me = login(budget=300)
+    events = talk(me, "something nice within my budget", [set_cart(D0001=1)], "That is too expensive.")
+    assert "Budget: at most ₹300 for the whole order" in model.seen[-1]
+    assert "The cart costs ₹343, which is over your limit of ₹300" in model.seen[-1] and not events.all("preview")
+
+    later = talk(me, "ok, the dosa then", [set_cart(D0001=1)], "Still too expensive.")  # it holds for the next messages too
+    assert "Budget: at most ₹300" in model.seen[-1] and not later.all("preview")
+    assert talk(me, "fine, up to 400 then", [set_cart(D0001=1)]).all("preview")[0]["cart"]["total"] == 343
+    assert "Budget:" not in model.seen[-1]  # a new number replaces it
+
+
+def test_without_a_word_about_the_budget_it_only_warns(talk, login, model):
+    events = talk(login(budget=300), "a mysore masala dosa", [set_cart(D0001=1)])
+    assert "Budget:" not in model.seen[0] and "This costs ₹343, above your usual budget of ₹300." in events.text
+
+
+def test_the_budget_in_our_own_warning_is_no_limit(talk, login, shop):
+    """A real model read "above your usual budget of ₹500", took it for a limit, and cut two portions down to one."""
+    me = login("veg")
+    shop.add(me, "D0621", 2)  # ₹818
+    preview = talk(me, "swap it for dal makhani", [set_cart(max_total=500, D0605=2)]).all("preview")[0]  # ₹682
+    assert preview["max_total"] is None and preview["cart"]["items"][0]["quantity"] == 2
+
+    assert not talk(me, "under 400 please", [set_cart(D0605=2)], "Too expensive.").all("preview")
+    assert talk(me, "ok, 500 is fine", [set_cart(max_total=500, D0605=1)]).all("preview")  # here the user names it
+    assert not talk(me, "make it two", [set_cart(max_total=500, D0605=2)], "Too expensive.").all("preview")
 
 
 def test_a_limit_counts_even_if_the_model_forgets_it(talk, login, shop):
@@ -575,6 +610,110 @@ def test_the_dish_itself_is_no_replacement(talk, login, shop, model):
     talk(me, "swap it for another one", [("search_restaurants", {"dish": "chettinad chicken", "spice_min": 5})], "Hm.")
     assert "has nothing that fits. Other places:" in model.seen[-1]  # so the search went on to other places
     assert model.seen[-1].count("D0014") == 1  # only in the cart, not offered again
+
+
+@pytest.mark.parametrize("text, swap", [
+    ("swap the paneer for something less spicy", True), ("something less spicy please", True), ("I want something else", True),
+    ("it's too spicy, change it", True), ("replace it with a dal", True),
+    ("add something less spicy", False), ("also something less spicy for my son", False), ("a dessert for less than 100", False),
+    ("make it less spicy", False), ("swap it for the cheaper one", False), ("make it two", False), ("yes", False)])
+def test_what_is_a_wish_for_another_dish(text, swap):
+    assert wants_another_dish(text, {"items": [{"dish_id": "D0621"}]}) is swap
+    assert not wants_another_dish(text, {"items": []})  # nothing to swap yet
+
+
+def dishes_for_the_model(model):
+    """The names in the last search result that the model saw."""
+    return re.findall(r"^D\d{4} (.+?) ₹", json.loads(model.seen[-1])[-1]["content"], re.MULTILINE)
+
+
+def test_swap_the_paneer_for_something_less_spicy(talk, login, shop, model):
+    """The example of the assignment. A real model searched for the dish that has to go, and for a wrong cuisine."""
+    me = login("veg")
+    shop.add(me, "D0621", 2)  # Paneer Butter Masala (Regular), level 2, from R025: North Indian
+    wrong = {"dish": "paneer butter masala", "cuisine": "South Indian", "spice_max": 1}
+    events = talk(me, "swap the paneer for something less spicy", [("search_restaurants", wrong)], take_first)
+    assert events.all("tool_end")[0]["details"]["input"] == {"spice_max": 1, "restaurant_id": "R025"}
+    names = dishes_for_the_model(model)
+    assert names and not any("Paneer" in name for name in names)  # neither the "(Special)" nor another paneer dish
+    assert ANOTHER_DISH[:40] in model.seen[-1]  # and the model knows why. It once said that there is no mild paneer
+    [dish] = events.all("preview")[0]["cart"]["items"]
+    assert dish["spice_level"] <= 1 and "moved" not in events.text
+
+
+@pytest.mark.parametrize("text, search, expected", [
+    ("swap the paneer butter masala for a paneer dish", {"dish": "paneer"}, "Kadai Paneer"),  # asked for: not left out
+    ("make it less spicy", {"dish": "paneer butter masala", "spice_max": 1}, "Paneer Butter Masala"),  # the same dish, milder
+    ("swap it for a milder version", {"dish": "paneer butter masala", "spice_max": 1}, "Paneer Butter Masala"),
+    ("change it to a special paneer butter masala", {"dish": "paneer butter masala special"}, "Paneer Butter Masala (Special)"),  # named
+    ("something else instead of the paneer", {"dish": "paneer"}, "Jeera Rice")])
+def test_what_a_swap_may_bring_back(talk, login, shop, model, text, search, expected):
+    me = login("veg")
+    shop.add(me, "D0621")
+    talk(me, text, [("search_restaurants", search)], "Hm.")
+    assert "At the restaurant of the cart:" in model.seen[-1]  # so nobody moves the order without a need
+    names = dishes_for_the_model(model)
+    assert any(expected in name for name in names), names
+    assert "Paneer Butter Masala (Regular)" not in names
+    if "instead of" in text:
+        assert not any("Paneer" in name for name in names)
+
+
+def test_the_old_dish_cannot_come_back_through_the_menu(talk, login, shop, model):
+    """The search had no paneer, but a real model then opened the menu and took a milder paneer butter masala from it."""
+    me = login("veg")
+    shop.add(me, "D0621", 2)
+    menu = [("get_menu", {"restaurant_id": "R025", "spice_max": 1})]
+    talk(me, "swap the paneer for something less spicy", [("search_restaurants", {"spice_max": 1})], menu, "Hm.")
+    names = dishes_for_the_model(model)
+    assert "Dal Makhani" in names and not any("Paneer" in name for name in names)
+    assert json.loads(model.seen[-1])[-1]["content"].startswith(ANOTHER_DISH)
+
+    talk(me, "what else is on the menu?", menu, "Lots.")  # no swap, so nothing is left out
+    assert any("Paneer Butter Masala" in name for name in dishes_for_the_model(model))
+
+
+def test_make_it_less_spicy_may_take_the_same_dish(talk, login, shop, model):
+    me = login("veg")
+    shop.add(me, "D0621")
+    events = talk(me, "make it less spicy", [("search_restaurants", {"spice_max": 1, "dish": "paneer butter masala"})], [set_cart(D0602=1)])
+    assert events.all("preview")[0]["cart"]["items"][0]["dish_id"] == "D0602"
+    assert ANOTHER_DISH[:40] not in model.seen[-1]
+
+
+def test_if_a_search_finds_only_what_has_to_go_genie_says_so(talk, login, shop, model):
+    """There are such dishes, so "I found no kadai" would be untrue."""
+    me = login("veg")
+    shop.add(me, "D0601")  # Kadai Paneer
+    events = talk(me, "swap the kadai paneer for something nice", [("search_restaurants", {"dish": "kadai"})], "Hm.")
+    assert events.text.startswith("I found nothing else that fits. How about ")
+    assert "Kadai Paneer" not in events.text and not events.all("preview")
+    assert [i["dish_id"] for i in shop.cart(me)["items"]] == ["D0601"]
+
+
+def test_a_plain_dosa_can_replace_a_mysore_masala_dosa(talk, login, shop, model):
+    """One name contains the other, but they are two dishes."""
+    me = login("veg")
+    shop.add(me, "D0001")  # Mysore Masala Dosa, level 4
+    talk(me, "swap it for something less spicy", [("search_restaurants", {"spice_max": 3})], "Hm.")
+    names = {name.split(" (")[0] for name in dishes_for_the_model(model)}
+    assert "Masala Dosa" in names and "Mysore Masala Dosa" not in names
+
+
+def test_a_swap_keeps_the_cuisine_that_the_user_wants(talk, login, shop, model):
+    me = login("veg")
+    shop.add(me, "D0621")
+    events = talk(me, "swap the paneer for something chinese", [("search_restaurants", {"cuisine": "Chinese"})], "Hm.")
+    assert [e["details"]["input"]["cuisine"] for e in events.all("tool_end")] == ["Chinese", "Chinese"]
+    assert "Dosa Co 25, where the cart is from, has nothing that fits. Other places:" in model.seen[-1]
+
+
+@pytest.mark.parametrize("nonsense", [5, ["paneer"], {}])
+def test_a_dish_that_is_no_text_is_refused_and_breaks_nothing(talk, login, shop, model, nonsense):
+    me = login("veg")
+    shop.add(me, "D0621")
+    events = talk(me, "swap it for something less spicy", [("search_restaurants", {"dish": nonsense})], "Sorry?")
+    assert events.text == "Sorry?" and not events.all("error")
 
 
 # ---------- Nothing found, open questions, long waits ----------
@@ -896,6 +1035,109 @@ def test_a_restriction_closes_the_preview(talk, login, orders):
     talk(me, "I'm allergic to milk", "Noted.")
     talk(me, "yes", "Yes to what?")
     assert orders(me) == 0
+
+
+# ---------- An allergy after the order: seen with real models on 25 December. One cancelled without being asked. ----------
+
+@pytest.fixture
+def unsafe_order(login, shop, clock):
+    """A user with an order on its way that has peanuts, and no known allergy."""
+    me = login()
+    return me, shop.order(me, "D0010")["id"]
+
+
+def test_an_allergy_after_the_order_gets_a_warning_and_a_yes_cancels(talk, shop, unsafe_order):
+    me, order = unsafe_order
+    warning = talk(me, "I'm allergic to peanuts")  # no script: this must not depend on a model
+    assert warning.text.startswith(f"Saved. But careful! Order {order} no longer fits your food rules.")
+    assert "it contains peanut" in warning.text and warning.text.endswith(f"Shall I cancel order {order}?")
+    assert shop.track(me, order).json()["status"] == "PLACED"  # nothing happens before the yes
+
+    done = talk(me, "yes please")
+    assert done.text == f"Order {order} is cancelled. Would you like something else?"
+    assert done.all("order")[0]["status"] == shop.track(me, order).json()["status"] == "CANCELLED"
+    assert "How about" in talk(me, "yes").text
+
+
+def test_two_unsafe_orders_get_one_question(talk, shop, unsafe_order):
+    me, first = unsafe_order
+    second = shop.order(me, "D0010")["id"]
+    assert talk(me, "I'm allergic to peanuts").text.endswith(f"Shall I cancel order {first} and {second}?")
+    talk(me, "yes")
+    assert {shop.track(me, order).json()["status"] for order in (first, second)} == {"CANCELLED"}
+
+
+def test_a_no_keeps_the_unsafe_order(talk, shop, unsafe_order):
+    me, order = unsafe_order
+    talk(me, "I'm allergic to peanuts")
+    assert "stays as it is" in talk(me, "no").text
+    talk(me, "yes", "Yes to what?")  # the question is over
+    assert shop.track(me, order).json()["status"] == "PLACED"
+
+
+def test_when_it_is_too_late_genie_says_so_and_offers_nothing(talk, clock, unsafe_order):
+    me, order = unsafe_order
+    clock.forward(3 * 60)
+    text = talk(me, "I'm allergic to peanuts").text
+    assert text.endswith("so it can't be cancelled. Please don't eat that.")
+
+
+def test_too_late_between_the_question_and_the_yes(talk, clock, shop, unsafe_order):
+    me, order = unsafe_order
+    talk(me, "I'm allergic to peanuts")
+    clock.forward(3 * 60)
+    assert f"I couldn't cancel order {order}." in talk(me, "yes").text
+    assert shop.track(me, order).json()["status"] == "PREPARING"
+
+
+@pytest.mark.parametrize("step", [
+    [("add_restriction", {"allergens": ["peanut"]})],
+    [("add_restriction", {"allergens": ["peanut"]}), set_cart(D0001=1)],  # both at once: no preview may open
+    [set_cart(D0001=1), ("add_restriction", {"allergens": ["peanut"]})]])
+def test_the_warning_also_comes_when_the_model_noticed_the_allergy(talk, orders, shop, unsafe_order, step):
+    me, order = unsafe_order
+    events = talk(me, "peanuts make me ill", step)  # and the model is not asked again
+    assert events.text.endswith(f"Shall I cancel order {order}?")
+    talk(me, "yes")  # about the old order, and never about a new one
+    assert orders(me) == 1 and shop.track(me, order).json()["status"] == "CANCELLED"
+
+
+@pytest.mark.parametrize("text", ["I'm allergic to milk", "thanks!", "where is my food?", "yes"])
+def test_the_model_cannot_cancel_by_itself(talk, login, shop, model, clock, text):
+    me = login()
+    order = shop.order(me)["id"]
+    talk(me, "hm", "Your order is on its way.")
+    talk(me, text, [("cancel_order", {"order_id": order})], "All good.")
+    assert "REFUSED: the user did not ask for that" in model.seen[-1]
+    assert shop.track(me, order).json()["status"] == "PLACED"
+
+
+@pytest.mark.parametrize("before, text", [("Your order is on its way.", "Please cancel my order"),
+                                          ("Shall I cancel it?", "yes"), ("Do you want to cancel order 5 now?", "ok")])
+def test_the_model_can_cancel_for_the_user(talk, login, shop, clock, before, text):
+    me = login()
+    order = shop.order(me)["id"]
+    talk(me, "hm", before)
+    talk(me, text, [("cancel_order", {"order_id": order})], "It is cancelled.")
+    assert shop.track(me, order).json()["status"] == "CANCELLED"
+
+
+@pytest.mark.parametrize("status, can_cancel, text", [
+    ("CANCELLED", False, "Order 2, Hut, ₹300: cancelled"), ("DELIVERED", False, "Order 2, Hut, ₹300: delivered"),
+    ("PLACED", True, "can still be cancelled"), ("PREPARING", False, "can no longer be cancelled")])
+def test_the_state_of_an_order_in_clear_words(status, can_cancel, text):
+    order = {"id": 2, "restaurant_name": "Hut", "total": 300, "status": status, "minutes_left": 9, "can_cancel": can_cancel}
+    words = for_model("cancel_order", ToolResult(True, order))
+    assert words == text if status in ("CANCELLED", "DELIVERED") else words.endswith(text)
+
+
+def test_the_model_knows_that_an_allergy_is_new(talk, login, model):
+    """Without this it said "That's already noted" to somebody who had just said it for the first time."""
+    me = login()
+    talk(me, "I'm allergic to milk", "Noted: no milk.")
+    assert "Saved just now, from this message: allergic to milk." in model.seen[-1]
+    talk(me, "I'm allergic to milk", "I know.")
+    assert "Saved just now" not in model.seen[-1]
 
 
 @pytest.mark.parametrize("text, asked", [("a dosa", False), ("two dosas", False), ("something spicy under 400", True)])

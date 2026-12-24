@@ -92,6 +92,32 @@ def test_an_old_preview_becomes_invalid(login, restrict, shop, body):
     assert shop.place(me, shop.preview_id(me)).json()["placed"]
 
 
+def test_an_order_on_its_way_that_became_unsafe_is_reported(login, restrict, shop, clock):
+    me = login()
+    order = shop.order(me, "D0010")
+    [unsafe] = restrict(me, allergens=["peanut"]).json()["unsafe_orders"]
+    assert unsafe["order_id"] == order["id"] and unsafe["can_cancel"]
+    assert "peanut" in unsafe["problem"]
+    clock.forward(3 * 60)  # the kitchen has started
+    assert not restrict(me).json()["unsafe_orders"][0]["can_cancel"]
+    clock.forward(3 * 60 * 60)  # delivered long ago
+    assert restrict(me).json()["unsafe_orders"] == []
+
+
+def test_a_stricter_diet_makes_an_order_unsafe_too(login, restrict, shop, clock):
+    me = login()
+    shop.order(me, "D0002")  # not vegetarian
+    assert "your diet is veg" in restrict(me, diet="veg").json()["unsafe_orders"][0]["problem"]
+
+
+def test_safe_cancelled_and_foreign_orders_are_not_reported(login, restrict, shop, clock):
+    me, somebody = login(), login()
+    shop.order(me, "D0001")
+    shop.cancel(me, shop.order(me, "D0010")["id"])
+    shop.order(somebody, "D0010")
+    assert restrict(me, allergens=["peanut"]).json()["unsafe_orders"] == []
+
+
 def test_an_allergen_we_cannot_check_blocks_everything(client, login, restrict):
     me = login()
     assert restrict(me, allergens=["sesame"]).json()["unknown_allergens"] == ["sesame"]

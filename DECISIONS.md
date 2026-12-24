@@ -778,3 +778,62 @@ Considered: a tool of its own (one more description in every request).
 
 **141. A kind of food, like "jain food", is enough for Genie to act.** In the first run it asked "What would you like to eat?" five times there. That passed, but one
 question less is better.
+
+**142. A second proof for the 17 impossible intents, in `evals/proof.py`.** The first proof counts exact dish names at open restaurants. That could hide a dish because of a choice of
+ours. The second one reads only the raw files: closed restaurants count too, a word may stand anywhere in the name, and there is no radius, ranking or delivery time.
+Result: still 0 for all 17, so the report stays as it was. For 5 of them such a dish exists in another city, at least 104 km away. For the other 12 it exists in none of the 6 cities.
+Considered: running our own search with wider limits (it would share our mistakes).
+
+**143. The README leads with the first eval run, 75%.** The latest number, 40 of 40, mixes two versions of the code, and the fixes were made after seeing these failures. The README says so
+in plain words. It also says that neither number is a test on unseen requests: the 40 intents are 13 different sentences, and words like "make it two" and "something nice" stood in the
+instructions to the model before the first run, "jain food" since the second (141).
+Considered: showing only the latest number (it looks better than what we measured).
+
+**144. The README is for ten minutes, and the details moved.** Deployment is in `docs/deploy.md`; settings, smaller endpoints and eval options are in `docs/reference.md`.
+The commands call `.venv\Scripts\python` directly, because a new Windows does not allow the activation script in PowerShell.
+Every command was run once from an empty folder on Windows. The lines for macOS and Linux ran in Git Bash there, not on a Mac.
+Considered: one long README (295 lines; the live links and results were hard to find).
+
+**145. The privacy note names both providers and what they say themselves.** Google may use text from its free plan and let people read it. Groq keeps none by default. Both pages were read
+on 25 December 2026.
+
+**146. A new allergy is checked against orders on their way too, and our code speaks.** `add_restriction` returns them in `unsafe_orders`. Genie names the dish and asks whether to
+cancel the order, and a plain yes does it without a model. If the kitchen has started, it says not to eat the dish.
+Why: we followed the README with the real models. After an order with paneer, "I'm allergic to milk" went wrong in two ways. Once the model cancelled the order without asking, and then
+said that this had failed. Once it promised an alternative and did nothing.
+Two smaller causes are fixed as well. The model did not know that our code had saved the allergy a moment ago, and answered "that's already noted". And the line about a cancelled order
+ended in "can cancel: no".
+Limit: ticking an allergen on the profile page saves it without this warning. Only the chat and the MCP tool give it.
+Considered: a better prompt (the warning must not depend on a model); cancelling at once (the food may be for somebody else, and only the user decides that).
+
+**147. The model can cancel an order only if the user wrote "cancel", or said yes to a question about cancelling.** Our code checks this before the tool is called.
+Why: see 146. A cancelled dinner does not come, so this needs the user as much as ordering does.
+Limit: "don't cancel my order" has the word too. There it still depends on the model.
+Considered: no cancel tool for the model (then our code would have to understand every wording of "please cancel it").
+
+**148. Tests and `live_chat.py` close the database before they delete it.** Windows cannot delete an open file, and the error was ignored, so every run left half a megabyte in the
+temp folder. Now `engine.dispose()` comes first, as in the evals.
+Considered: a database in memory (the tests with several threads need a real file).
+
+**149. An MCP client learns the user's usual budget with every search.** `search_restaurants` returns it as `usual_budget`. The tool text and the server's instructions say: stay within it, or ask
+before you go above it. A limit that the user names counts instead.
+Why: the budget is in the profile, and an MCP client cannot see that. Before, the first word about it was the warning in the preview, after the dish was chosen.
+It is still no hard limit (17). The assignment wants a second question above ₹2,000, so an order above the usual budget must be possible.
+Considered: refusing every order above it (breaks that rule); a tool that returns the whole profile (one more call, and an address that the assistant does not need).
+
+**150. "Within my budget" is a limit, with the number from the profile.** Our code reads these words. Only then does Genie's model get the number, and a preview above it is refused, as with "under ₹300" (94).
+"A budget of 300" counts like "under 300". Without such words the budget still only gives a warning, and the model does not see it (93).
+Why: asked for "something spicy within my budget", the real model searched without any price. It could not know the number.
+The number in our own warning is no limit either. After "above your usual budget of ₹500", a real model passed 500 as the limit and cut two portions down to one. Now a limit equal to the
+usual budget counts only if the user wrote that number, or words like "my budget".
+Considered: always giving it the number (it took it for a limit every time, 93).
+
+**151. A swap brings something else.** Asked to "swap the paneer for something less spicy", the real model searched for paneer butter masala again, and the user got the same dish in a milder size.
+Now our code takes the name of the old dish out of such a search. It also leaves out of the results, and of the menu: the dishes in the cart, the same ones in another size, and dishes with the
+word that has to go. After "swap the paneer", that is every paneer dish. One line tells the model that they are left out and why; without it, it told the user that no mild paneer exists.
+The same dish may still come after "make it less spicy", "a milder version" or "the cheaper one", and if the user names it, as in "change it to a large butter chicken".
+If nothing is left, Genie says "I found nothing else that fits" and names other dishes. "I found no paneer" would be untrue there.
+Considered: refusing a cart with the same dish. We tried it: the model asked for it again and again, and in the end wrote a preview in its own words. What it does not see, it does not choose.
+Also: one more rule in the prompt (it already says what a swap is). Limit: the words are recognised by patterns, in English.
+
+**152. Every test file also runs on its own.** `pytest tests/test_mcp.py` alone failed, because only the tests of the web API created the tables. Both now use one fixture, `database`.

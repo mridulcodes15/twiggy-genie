@@ -99,6 +99,12 @@ def find_matches(db: Session, user: User, filters: SearchFilters) -> list[Match]
 def search_restaurants(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
     """Open restaurants in the user's city with at least one dish that passes every filter and is safe.
     Those where the user can have the most different dishes come first, then the best by rating and delivery time."""
+    answer = _search(db, user, filters)
+    answer.usual_budget = user.budget  # an MCP client cannot see the profile, so it learns the budget here
+    return answer
+
+
+def _search(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
     if find_city(user.city) is None:
         return SearchResponse(restaurants=[], note=f"We do not deliver in {user.city} yet.")
     if unknown := unknown_allergens(user):
@@ -175,21 +181,21 @@ def _spice_fits(dish: Dish, filters: SearchFilters | MenuFilters) -> bool:
     return filters.spice_max is None or dish.spice_level <= filters.spice_max
 
 
-def _words(text: str) -> set[str]:
+def word_set(text: str) -> set[str]:
     """'Egg Biryanis (Large)' -> {'egg', 'biryani', 'large'}. The final s goes, so plurals match."""
     return {word.removesuffix("s") for word in re.findall(r"\w+", text.lower())}
 
 
 def _name_matches(dish: Dish, search: str) -> bool:
     """Whole words, so 'egg' does not find 'Veggie Bowl'."""
-    wanted = _words(search)
-    return bool(wanted) and wanted <= _words(dish.name)  # <= means "is a subset of"
+    wanted = word_set(search)
+    return bool(wanted) and wanted <= word_set(dish.name)  # <= means "is a subset of"
 
 
 def _is_called(restaurant: Restaurant, search: str) -> bool:
     """'spice house 64' finds 'Spice House 64', and 'spice house' finds every Spice House."""
-    wanted = _words(search)
-    return bool(wanted) and wanted <= _words(restaurant.name)
+    wanted = word_set(search)
+    return bool(wanted) and wanted <= word_set(restaurant.name)
 
 
 def _dish_matches(dish: Dish, user: User, filters: SearchFilters, travel: int) -> bool:

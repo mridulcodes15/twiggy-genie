@@ -55,16 +55,25 @@ def pytest_unconfigure(config):
     if hasattr(config, "test_schema"):
         with config.admin_engine.begin() as connection:
             connection.execute(DropSchema(config.test_schema, cascade=True))
+    if hasattr(config, "test_folder"):
+        from app.db import engine
+        engine.dispose()  # Windows cannot delete a file that is open, so every run used to leave its database behind
+        config.test_folder.cleanup()
+
+
+@pytest.fixture(scope="session")
+def database():
+    """The tables and the restaurants. The app itself never creates them."""
+    from app.seed import prepare_database
+    prepare_database()
 
 
 @pytest.fixture(scope="session")  # start the app once for the whole run; every test makes its own user
-def client():
+def client(database):
     from fastapi.testclient import TestClient
 
     from app.main import app
-    from app.seed import prepare_database
 
-    prepare_database()  # the app itself never does this
     with TestClient(app) as c:
         yield c
 
@@ -79,8 +88,8 @@ def fresh_token_limit():
 @pytest.fixture
 def login(client):
     """login(diet="veg", ...) makes a new user and returns the headers to act as them."""
-    def _login(diet="nonveg", allergens=(), city="Bengaluru"):
-        profile = {"diet": diet, "allergens": list(allergens), "city": city}
+    def _login(diet="nonveg", allergens=(), city="Bengaluru", budget=500):
+        profile = {"diet": diet, "allergens": list(allergens), "city": city, "budget": budget}
         token = client.post("/api/eval/token", json=profile).json()["token"]
         return {"Authorization": f"Bearer {token}"}
     return _login
