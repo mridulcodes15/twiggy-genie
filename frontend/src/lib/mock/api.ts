@@ -66,7 +66,7 @@ async function answer(message: string, emit: Emit) {
   }
   async function ask() {
     preview = "first";
-    await tool("preview_order", "Working out the total", `The total is ₹${cart.total}`, {}, { total: cart.total });
+    await tool("preview_order", "Working out the total", "Previewed your order", {}, { total: cart.total });
     await showPreview(false);
     await say(`${cart.items[0].name} from ${cart.restaurant!.name}. Shall I place this order? Say yes and it's on its way.`);
   }
@@ -81,7 +81,7 @@ async function answer(message: string, emit: Emit) {
   async function pick(dishId: string, quantity: number) {
     await tool("search_restaurants", "Checking open places", "Found 4 open places", {}, { restaurants: [] });
     setCart(placeOf(dishId), [[dishId, quantity]]);
-    await tool("add_to_cart", "Adding to your cart", `Your cart: ₹${cart.total}`, { dish_id: dishId, quantity }, cart);
+    await tool("add_to_cart", "Adding to your cart", `Added ${findDish(dishId).name} to your cart`, { dish_id: dishId, quantity }, cart);
     await emit({ event: "cart", data: cart });
     await ask();
   }
@@ -92,14 +92,14 @@ async function answer(message: string, emit: Emit) {
 
   if (/^(yes|yep|yeah|haan|go ahead)( please)?[.!\s]*$/i.test(message) && question !== "none" && cart.restaurant) {
     if (question === "first" && cart.total > BIG_ORDER) {
-      await tool("place_order", "Sending your order", "Held back: big orders need a second yes", {}, { placed: false });
+      await tool("place_order", "Sending your order", "Held back a big order until your second yes", {}, { placed: false });
       preview = "second";
       await showPreview(true);
       return say("That's a big one. Nothing is ordered yet. Are you sure? Say yes once more.");
     }
     const { restaurant, total } = cart;
     order = { id: 1024, status: "PLACED", restaurant_name: restaurant.name, items: cart.items, total, minutes_left: cart.eta_minutes!, can_cancel: true, placedAt: Date.now() };
-    await tool("place_order", "Sending your order", "Order 1024 is placed", {}, { placed: true });
+    await tool("place_order", "Sending your order", "Placed order 1024", {}, { placed: true });
     await emit({ event: "order", data: orderNow() });
     cart = EMPTY_CART;
     await emit({ event: "cart", data: cart });
@@ -108,12 +108,12 @@ async function answer(message: string, emit: Emit) {
   if (/check my order/i.test(message) && cart.restaurant) return ask();
   if (/track|where/i.test(message)) {
     if (!order) return say("There's no order on the way yet. Shall we fix that?");
-    await tool("track_order", "Checking your order", "Found your order", {}, {});
+    await tool("track_order", "Checking your order", "Checked order 1024", {}, {});
     return emit({ event: "order", data: orderNow() });
   }
   if (/lemon rice/i.test(message)) {
     const refused_dish: MenuDish = findDish("D0704");
-    await tool("search_restaurants", "Checking open places", `${refused_dish.name}: ${refused_dish.reason}`, { dish: "lemon rice" }, { restaurants: [], refused_dish });
+    await tool("search_restaurants", "Checking open places", `Searched for dishes: ${refused_dish.name}: ${refused_dish.reason}`, { dish: "lemon rice" }, { restaurants: [], refused_dish });
     return say("Lemon Rice has peanuts, so not for you. Would Idli Sambar do instead?");
   }
   if (/error/i.test(message)) return emit({ event: "error", data: { message: "I'm a bit swamped right now, sorry. Your cart is safe.", can_retry: true } });

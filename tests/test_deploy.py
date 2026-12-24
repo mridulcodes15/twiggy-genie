@@ -35,7 +35,7 @@ def test_the_function_runs_in_singapore():
 
 def test_the_data_and_the_app_are_not_left_out():
     left_out = FUNCTION["excludeFiles"]
-    assert left_out == "{frontend,tests,docs,scripts}/**"  # so data/ and app/ are in
+    assert left_out == "{frontend,tests,docs,scripts,evals}/**"  # so data/ and app/ are in
     assert (ROOT / "data" / "restaurants.json").exists() and (ROOT / "data" / "dishes.json").exists()
 
 

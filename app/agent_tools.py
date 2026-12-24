@@ -198,25 +198,47 @@ def _count(number: int, word: str) -> str:
     return f"{number} {word}" + ("" if number == 1 else "s")
 
 
-def summary(name: str, result: ToolResult) -> str:
-    """One line for the chat, when the tool is done."""
-    if not result.ok:
-        return result.refusal
+# What was tried, if the shop refused or found nothing. The reason comes after it.
+TRIED = {
+    "search_restaurants": "Searched for dishes",
+    "get_menu": "Tried to open the menu",
+    "add_to_cart": "Tried to add a dish",
+    "update_cart": "Tried to change your cart",
+    "view_cart": "Tried to look at your cart",
+    "preview_order": "Tried to preview your order",
+    "place_order": "Tried to place your order",
+    "add_restriction": "Tried to save your food rules",
+    "track_order": "Tried to check your order",
+    "cancel_order": "Tried to cancel your order",
+}
+
+
+def summary(name: str, arguments: dict, result: ToolResult) -> str:
+    """One line for the "What I did" list: what was done, not what came out. Genie's words and the cards say that."""
     data = result.data
+    if not result.ok:
+        return f"{TRIED[name]}: {result.refusal}"
     if name == "search_restaurants":
-        return data["note"] or f"Found {_count(len(data['restaurants']), 'open place')}"
+        return f"{TRIED[name]}: {data['note']}" if data["note"] else f"Found {_count(len(data['restaurants']), 'open place')}"
     if name == "get_menu":
-        return f"Read the menu at {data['restaurant']['name']}"
-    if name in ("add_to_cart", "update_cart", "view_cart"):
-        return f"Your cart: {_count(sum(i['quantity'] for i in data['items']), 'item')}, ₹{data['total']}"
+        return f"Read the menu of {data['restaurant']['name']}"
+    if name in ("add_to_cart", "update_cart"):
+        dish = next((item["name"] for item in data["items"] if item["dish_id"] == arguments["dish_id"]), None)
+        if dish is None:
+            return "Took a dish out of your cart"
+        return f"Added {dish} to your cart" if name == "add_to_cart" else f"Changed {dish} to {arguments['quantity']}"
+    if name == "view_cart":
+        return "Looked at your cart"
     if name == "add_restriction":
         never = f", never {', '.join(data['allergens'])}" if data["allergens"] else ""
-        return f"Your food rules are now: {data['diet']}{never}"
+        return f"Saved your food rules: {data['diet']}{never}"
     if name == "preview_order":
-        return f"The total is ₹{data['cart']['total']}"
+        return "Previewed your order"
     if name == "place_order":
-        return f"Order {data['order']['id']} is placed" if data["placed"] else "Held back: big orders need a second yes"
-    return f"Order {data['id']} is {data['status'].replace('_', ' ').lower()}"
+        return f"Placed order {data['order']['id']}" if data["placed"] else "Held back a big order until your second yes"
+    if name == "cancel_order":
+        return f"Cancelled order {data['id']}"
+    return f"Checked order {data['id']}: {data['status'].replace('_', ' ').lower()}"
 
 
 def details(name: str, arguments: dict, result: ToolResult) -> dict:

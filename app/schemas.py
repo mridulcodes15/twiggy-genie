@@ -136,7 +136,11 @@ MinRating = Annotated[float, Field(ge=0, le=5, description="Lowest restaurant ra
 MaxEta = Annotated[int, Field(gt=0, description="Longest delivery time in minutes, cooking + travel.")]
 
 
+RestaurantName = Annotated[str, Field(min_length=1, max_length=80, description="Only if the user names a restaurant.")]
+
+
 class SearchFilters(BaseModel):
+    restaurant: RestaurantName | None = None
     restaurant_id: RestaurantId | None = None
     dish: DishName | None = None
     cuisine: Cuisine | None = None

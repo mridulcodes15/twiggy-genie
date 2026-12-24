@@ -41,7 +41,7 @@ SWAP = re.compile(r"\b(swap|replace|instead|something else|less|milder|change (i
 ANOTHER_OPTION = re.compile(r"\b(one|option|cheaper|faster|quicker)\b", re.IGNORECASE)
 
 HOW_MANY = re.compile(r"\d|\b(one|two|three|four|five|six|ten|a|an)\b", re.IGNORECASE)
-LONG_WAIT = 60  # minutes. Above it we say so, and name something quicker.
+LONG_WAIT = 60  # minutes. Every preview above it says so, and names something quicker.
 
 # "under ₹400", "max 1,500", "up to rs 300". Not "under 30 minutes", and not "under 200 each", which is per dish.
 PRICE_LIMIT = re.compile(
@@ -52,14 +52,13 @@ INSTRUCTIONS = """\
 You are Genie. You order food in India. Be warm and brief: plain text, at most 40 words, never ids.
 
 First decide: ask or act.
-ASK one short question and use no tool if the message gives you nothing to search for: no dish, taste, cuisine, meal
-or price ("order something", "I'm hungry", "something nice"), or if it points at nothing ("make it two" or "swap it"
+ASK one short question and use no tool if the message gives you nothing to search for: no dish, taste, cuisine, meal,
+restaurant, price or kind of food like "jain food" ("order something", "I'm hungry", "something nice"), or if it points at nothing ("make it two" or "swap it"
 with an empty cart).
 Otherwise ACT, without asking: search, take the FIRST dish that fits, set_cart. Results are sorted, best first, by
 rating and delivery time. One word like "spicy" is enough to act.
 Choose what was not said yourself: 1 portion, any cuisine.
-After searching, ask only if nothing was found, also not with a shorter dish name: say so, and ask in one question if
-you may relax the price, spice, time or cuisine. Never offer to relax the diet or an allergen.
+If nothing was found, also not with a shorter dish name, just say so: the app explains it and offers other dishes.
 
 - "under 300": max_price in search and max_total in set_cart, also in later turns. No limit named: none.
 - Spice is 0 to 5. Spicy: spice_min 4. Medium spicy: spice_min 2, spice_max 3. Mild: spice_max 1. Less spicy: spice_max one below the dish in the cart.
@@ -144,6 +143,17 @@ def search_key(arguments: dict) -> str:
     return json.dumps({key: value for key, value in arguments.items() if key not in ("veg", "restaurant_id")}, sort_keys=True)
 
 
+def describe_wishes(wishes: dict) -> str:
+    """{'cuisine': 'Desserts', 'max_price': 150} -> 'dessert for up to ₹150'"""
+    cuisine = {"desserts": "dessert"}.get(str(wishes.get("cuisine", "")).lower(), f"{wishes.get('cuisine', '')} dish".strip())
+    return " ".join([
+        wishes.get("dish") or cuisine,
+        *([f"for up to ₹{wishes['max_price']}"] if "max_price" in wishes else []),
+        *([f"within {wishes['max_eta_minutes']} minutes"] if "max_eta_minutes" in wishes else []),
+        *(["with that spice level"] if {"spice_min", "spice_max"} & wishes.keys() else []),
+        *([f"at a place with {wishes['min_rating']} stars"] if "min_rating" in wishes else [])])
+
+
 def describe_choice(new: list[dict], text: str, is_first: bool) -> str:
     """What Genie chose, in words. Our code writes it from the dish data, so it is always true and never shows
     internal words. `new` are the lines of the cart that were not there before, `text` is what the user asked for.
@@ -193,6 +203,7 @@ class Turn:
         self.options: dict[str, list[dict]] = {}  # dish id -> the found dishes with its name, itself included
         self.not_spicy_enough = ""  # set if we fell back to the spiciest dishes there are
         self.spiciest: str | None = None  # the id of the best one of these
+        self.nothing: tuple[dict, dict] | None = None  # the filters and the answer of the last step, if it was an empty search
         self.failed: list[str] = []  # searches that found nothing in this turn
         self.failed_before: list[str] = []  # the same, from the turn before
 
@@ -265,7 +276,8 @@ class Turn:
             # The user can fill the cart by hand too. Their earlier limit is then worth a word, but no refusal.
             said = earlier_limit(self.conversation.history)
             over = f" That's over the ₹{said} you mentioned." if said and result.data["cart"]["total"] > said else ""
-            self.say(f"Here is how it looks now. {describe(self.conversation.preview)}{over} {ASK_YES}")
+            wait = await self.long_wait(result.data["cart"])
+            self.say(f"Here is how it looks now. {describe(self.conversation.preview)}{over}{wait} {ASK_YES}")
         else:
             reason = result.refusal or " ".join(result.data["cart"]["problems"])
             if reason not in said_already:  # the refused order can have named the same reason a moment ago
@@ -291,6 +303,25 @@ class Turn:
             return self.say(f"{start} Which dish would you like?")
         self.say(f"{start} How about {one_of(options)}? Or name any other dish or taste.", options=options)
 
+    async def nothing_found(self, wishes: dict, answer: dict) -> None:
+        """An empty search ends with our own words. Models asked "May I relax the soy restriction?" here: that does not say
+        that there is nothing, and nobody may offer to relax an allergy."""
+        refused = answer["refused_dish"]
+        if refused:
+            start = f"I can't offer you {refused['name']}: {refused['reason'].removeprefix('Not allowed: ')}"
+        elif wishes.get("restaurant"):
+            start = answer["note"]
+        else:
+            start = f"I found no {describe_wishes(wishes)} in {self.user.city} that fits your food rules."
+        without_limits = {key: wishes[key] for key in ("dish", "cuisine", "restaurant") if key in wishes}
+        if without_limits and without_limits != wishes and not refused:
+            result = await self.shop.call("search_restaurants", without_limits)
+            if result.ok and result.data["restaurants"]:
+                dish = ranked(result.data["restaurants"])[0]["dishes"][0]
+                return self.say(f"{start} Without the limits I have {dish['name']} for ₹{dish['price']}, in about "
+                                f"{dish['eta_minutes']} minutes. Shall I take that?")
+        await self.offer(start)
+
     # ---------- Everything else: the tool-calling loop ----------
 
     async def save_stated_allergens(self, text: str) -> None:
@@ -309,11 +340,15 @@ class Turn:
             messages = [system, *recent(self.conversation.history)]
             if not may_use_tools:
                 messages.append({"role": "user", "content": NO_MORE_TOOLS})
-            reply = await llm.ask(messages, tools, on_text=lambda piece: self.emit("text", {"text": piece}),
-                                  on_restart=lambda: self.emit("text_reset", {}))
+            # After an empty search our code does the talking, so the model's words are not shown: see nothing_found().
+            silent = self.nothing is not None
+            reply = await llm.ask(messages, tools, on_text=lambda piece: silent or self.emit("text", {"text": piece}),
+                                  on_restart=lambda: silent or self.emit("text_reset", {}))
             self.input_tokens += reply.input_tokens
             self.output_tokens += reply.output_tokens
 
+            if not reply.tool_calls and self.nothing:
+                return await self.nothing_found(*self.nothing)
             if not reply.tool_calls:  # an ordinary answer ends the turn
                 self.conversation.history.append({"role": "assistant", "content": reply.text})
                 return
@@ -330,13 +365,15 @@ class Turn:
             if self.conversation.preview:
                 # Our code asks the question and ends the turn, so the next yes can only be about this preview.
                 decline = " Or say no, and I'll suggest something else." if self.not_spicy_enough else ""
-                return self.say(f"{self.note}\n{describe(self.conversation.preview)} {ASK_YES}{decline}".strip())
+                wait = await self.long_wait(self.conversation.preview["cart"])
+                return self.say(f"{self.note}\n{describe(self.conversation.preview)}{wait} {ASK_YES}{decline}".strip())
 
     async def run_model_call(self, call: llm.ToolCall) -> str:
         """Checks what the model wants to do, does it, and returns the text for the model."""
         if self.steps >= MAX_STEPS:
             return "REFUSED: too many steps. Answer the user with what you know."
         self.steps += 1
+        self.nothing = None
         arguments = read_arguments(call.arguments)
         if arguments is None:
             return "REFUSED: the arguments were not valid JSON."
@@ -373,7 +410,7 @@ class Turn:
         cart = (await self.shop.call("view_cart", {})).data
         home = cart.get("restaurant")
         self.stay_at = self.nothing_at = None
-        if home and not OTHER_PLACE.search(said):
+        if home and not arguments.get("restaurant") and not OTHER_PLACE.search(said):
             result = await self.use_tool("search_restaurants", arguments | {"restaurant_id": home["id"]})
             if result.ok and result.data["restaurants"]:
                 place = result.data["restaurants"][0]
@@ -404,6 +441,8 @@ class Turn:
         text = for_model("search_restaurants", result)
         if not result.ok or not result.data["restaurants"]:
             self.failed.append(search_key(arguments))
+            if result.ok:
+                self.nothing = arguments, result.data
             return text
         self.remember(arguments, result)
         if self.nothing_at:
@@ -446,12 +485,10 @@ class Turn:
 
         new = [line for line in cart["items"] if line["dish_id"] not in before]
         self.note = describe_choice(new, self.said_now(), is_first=not before)
-        if len(new) == 1:
+        if len(new) == 1 and cart["eta_minutes"] <= LONG_WAIT:  # above it, long_wait() names the quicker ones
             self.note += self.other_options(new[0]["dish_id"])
         if new and self.not_spicy_enough:
             self.note = f"{self.not_spicy_enough} {self.note}{await self.others(cart)}"
-        if new and (cart["eta_minutes"] or 0) > LONG_WAIT:
-            self.note += await self.quicker(cart)
         if moved:
             why = f"{self.nothing_at} has nothing that fits, so I moved" if self.nothing_at else "This moves"
             self.note = f"{why} your order to {place['name']}. New delivery time: about {cart['eta_minutes']} minutes. {self.note}"
@@ -483,17 +520,29 @@ class Turn:
                  for place, dish in best[:2]]
         return f" I also have {' and '.join(names)}." if names else ""
 
-    async def quicker(self, cart: dict) -> str:
-        """Says that the food takes long, and names something quicker that fits the same wishes, if there is any."""
-        if self.searched is None or "max_eta_minutes" in self.searched:  # the user knows what they want
+    async def long_wait(self, cart: dict) -> str:
+        """For every preview above an hour: says so, and names something quicker for the same wishes. First from the same
+        restaurant, because then the rest of the cart can stay. Written by our code, so no model can forget it."""
+        minutes = cart["eta_minutes"]
+        if minutes <= LONG_WAIT:
             return ""
-        result = await self.shop.call("search_restaurants", self.searched | {"max_eta_minutes": LONG_WAIT})
-        if not result.ok or not result.data["restaurants"]:
-            return " That's a long wait, but nothing that fits comes within the hour."
-        place = ranked(result.data["restaurants"])[0]
-        dish = place["dishes"][0]
-        return (f" That's a long wait. Quicker: {base_name(dish['name'])} from {place['name']}, "
-                f"in about {dish['eta_minutes']} minutes.")
+        home, wishes = cart["restaurant"]["id"], self.searched or {}
+        if here := await self.quickest(wishes | {"restaurant_id": home, "max_eta_minutes": minutes - 1}, cart):
+            return f" That's a long wait. Quicker from here: {here[1]}"
+        if there := await self.quickest(wishes | {"max_eta_minutes": LONG_WAIT}, cart):
+            return f" That's a long wait. Nothing that fits is quicker here, but {there[0]} has {there[1]}"
+        return " That's a long wait, but I found nothing quicker that fits."
+
+    async def quickest(self, filters: dict, cart: dict) -> tuple[str, str] | None:
+        """The quickest dish of a search, as (restaurant, dish in words). None if there is none."""
+        result = await self.shop.call("search_restaurants", filters)
+        in_cart = {item["dish_id"] for item in cart["items"]}
+        found = [(dish["eta_minutes"], -dish["rating"], place["name"], dish) for place in result.data.get("restaurants", [])
+                 for dish in place["dishes"] if dish["id"] not in in_cart]
+        if not found:
+            return None
+        minutes, _, place, dish = min(found, key=lambda entry: entry[:3])
+        return place, f"{dish['name']} for ₹{dish['price']}, in about {minutes} minutes."
 
     async def change_cart(self, now: dict[str, int], wanted: dict[str, int]) -> str | None:
         """Only the differences. Returns the reason if the shop refuses one of them."""
@@ -517,7 +566,7 @@ class Turn:
         number = self.tool_calls
         self.emit("tool_start", {"id": number, "tool": name, "summary": DOING[name]})
         result = await self.shop.call(name, arguments)
-        self.emit("tool_end", {"id": number, "tool": name, "ok": result.ok, "summary": summary(name, result),
+        self.emit("tool_end", {"id": number, "tool": name, "ok": result.ok, "summary": summary(name, arguments, result),
                                "details": details(name, arguments, result)})
         if name in ("add_to_cart", "update_cart"):
             self.conversation.preview = None  # it showed the cart as it was before

@@ -585,7 +585,7 @@ Why: the best rated dish alone took 93 minutes. One number is easy to explain an
 Restaurants in the REST and MCP search are still sorted by rating, but the three dishes shown of each use the new order.
 Considered: a fixed limit of 60 minutes (it would hide good dishes even if nothing else fits).
 
-**113. Above 60 minutes our code says that it is a long wait, and names something quicker for the same wishes.** If there is nothing, it says that.
+**113. (Replaced by 130.) Above 60 minutes our code says that it is a long wait, and names something quicker for the same wishes.** If there is nothing, it says that.
 It stays quiet if the user gave a time limit, because then they know.
 
 **114. The same text appeared twice, for four reasons. All are fixed.**
@@ -713,3 +713,68 @@ Considered: a rewrite in Next.js (no CORS needed, but two proxies, and we could 
 - A closed browser: Vercel may freeze a copy as soon as the request is over. So the request now lasts until the turn is saved, even if nobody listens.
 - Practice mode: refused with any sign of a host, or any database other than SQLite. New signs: `VERCEL_ENV`, `VERCEL_IPC_PATH`, `AWS_LAMBDA_FUNCTION_NAME`.
   `VERCEL` alone is not enough, because it can be switched off in the project's settings.
+
+## Polish and evals
+
+**130. Every preview above 60 minutes says that it is a long wait, and names something quicker from the same restaurant.** Replaces 113.
+Our code writes it, for new dishes, for "make it two" and for "check my order", so it does not depend on a model. The quicker dish has to fit the
+same wishes and must be allowed for the user. If the restaurant has none, Genie names one from another place, and says that it is another place.
+If there is none at all, it says that. This is also said if the user gave a time limit above an hour: a true sentence too many is better than a surprise.
+Why the same restaurant first: the rest of the cart can stay.
+Considered: replacing the dish without asking (the user may prefer it, slow or not).
+
+**131. The lines under "What I did" say what was done, not what came out:** "Previewed your order", "Placed order 24".
+The total and the cart are on the page already, so the old lines ("The total is ₹300") said things twice. If the shop refuses, the line says what was
+tried and why it failed.
+
+**132. Model-written answers stream piece by piece already, so nothing was changed. A test now makes sure of it.**
+The answer that came as one event on the live site was a preview. Those words are written by our code, and are complete at once. Cutting them into
+pieces would only look like streaming. Measured with the real model through a real server: 44 text events for two sentences.
+No safety check depends on collecting the text. The checks are on tools, carts and orders, and those are not text.
+
+**133. The evals go through the whole app: a real server, `/api/chat`, the real agent, the MCP tools, a real order.** `python -m evals.run`
+The database is a new SQLite file for each run. The address of any other database is replaced before the app reads its settings.
+The user is a fixed script: the sentence of the intent, "yes" to a preview, and "You choose, please." (at most twice) if Genie asks although the
+intent is clear. The report lists where that happened.
+Considered: a second model as the user (each run would be different, and it would cost quota); calling the agent directly (skips half of the app).
+
+**134. The judge is code. It reads the final cart and order from the database, and the raw files in `data/`.** It does not use `app/rules.py`, so a mistake
+in our rules cannot hide itself. Only the travel time comes from the app, because the dataset does not define it.
+An order must also be what the words ask for: "chicken biryani for two" means two portions of chicken biryani. That is stricter than `expect`, which
+only wants a confirmation there. Checked for every intent: diet, allergens, price limit, no order without a yes to exactly this order, a second yes
+above ₹2,000, the address from the profile, and no words from a restaurant's description.
+What Genie wrote counts in two cases only: a question must contain a question mark, and an impossible wish needs a "no" in some form.
+Limit: that second check looks for words, so it can be fooled. The report holds every conversation of a failed run, and the `.jsonl` file holds all.
+Considered: a model as the judge (needs quota, and is not the same twice).
+
+**135. 17 of the 40 intents are "infeasible by data".** No dish at an open restaurant in that city fits the words, the diet and the allergens. For example,
+every egg fried rice contains egg, every dish of a Chinese restaurant contains soy, and nobody in Pune has paneer biryani. There is no Spice House 7 at all.
+The report shows the query for each. Success there means that Genie says so before the user says yes. Offering something else is fine too.
+Considered: leaving them out (they test honesty, and the graders have them too); counting any safe order as success (would hide a silent swap).
+
+**136. A conversation that no model could answer is an infrastructure error, and not a failure of Genie.** It is saved, counted and shown, but it is not in the
+success rate. The script waits as long as the provider says and tries again, 3 times at most. Above 5 minutes it stops, and the same command goes on later.
+An error in our own code is never put in this group (tested).
+Between two intents it waits 25 seconds, so that the first model answers most of them, as it does for a real user.
+
+**137. Failed runs stay in the results.** After a fix, `--again <ids> --note "<what was changed>"` runs those intents once more. The report has a column for the
+first try and one for the latest, and shows the note. A test holds a fingerprint of `data/intents.json`, so nobody can change an intent unnoticed.
+
+**138. Cost is tokens times the list price of the paid plans,** read on 25 December 2026 from the providers' own pages (links in `evals/report.py`). We pay nothing on the free
+plans. Cached input would be cheaper; everything is counted at the full price, so the real cost can only be lower.
+
+**139. An empty search ends with a sentence from our code: what was not found, and up to three dishes that the user can have.**
+Why: in the first eval run 9 of 17 impossible wishes failed on this. The model asked "May I relax the price?" and did not say that there is nothing. Twice it offered to relax
+the soy allergy. The shop would have refused such a dish, but Genie must not even suggest it, and an instruction in the prompt was already there.
+If only a limit was in the way, our code names the dish that is there without the limits, and asks. For a dish that is not safe it says why.
+The model may still search again. Only if it then answers in words, ours are used, and its words are not shown.
+Considered: checking the model's sentence for forbidden offers (it would have to be collected first, and words can always be put differently);
+a stricter prompt (it did not work).
+
+**140. The search can look for a restaurant by name.** A new optional filter `restaurant`, for the web, the API and MCP.
+Why: asked for "Spice House 7", which does not exist, the model asked what we want from there. It had no way to find out. Now the search answers that there is no such place in
+this city, or that it is closed.
+Considered: a tool of its own (one more description in every request).
+
+**141. A kind of food, like "jain food", is enough for Genie to act.** In the first run it asked "What would you like to eat?" five times there. That passed, but one
+question less is better.

@@ -9,3 +9,6 @@ __pycache__/
 CLAUDE.md
 
 frontend/screenshots/
+
+# Eval results of the scripted model: only to try the evals themselves
+evals/results/practice.*

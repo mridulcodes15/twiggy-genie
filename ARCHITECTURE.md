@@ -1,7 +1,7 @@
 # Architecture
 
 A first version, written from [DECISIONS.md](DECISIONS.md). Numbers in brackets, like (20), are entries there.
-The evals are not done yet. The deployment is prepared for Vercel.
+The deployment is prepared for Vercel.
 
 ## The big picture
 
@@ -49,6 +49,7 @@ is written once and holds for both (30).
 | `app/llm.py` | One adapter each for Groq and Gemini, and the switch between them |
 | `app/practice.py` | Practice mode: keywords instead of a model, on a laptop only |
 | `app/schemas.py` | Shapes of all inputs and outputs |
+| `evals/run.py`, `evals/judge.py`, `evals/report.py` | Runs the sample intents, decides if Genie did its job, writes the report (133 to 138) |
 
 ## The tables
 
@@ -134,8 +135,8 @@ compares it with the real cart, calls the MCP tools `update_cart` and `add_to_ca
 
 **When Genie asks, and when it acts.** It asks ONE question only if
 
-- a search found nothing, and relaxing a limit (price, spice, time, cuisine) is the user's choice. It never offers to relax
-  the diet or an allergen. Or
+- a search found nothing. Then our code says what was not found, and offers the dish that is there without the limits, or up to three
+  other dishes. It never offers to relax the diet or an allergen (139). Or
 - the request is open in a way that changes the order: nothing to search for ("order something"), or it points at nothing
   ("make it two" with an empty cart).
 
@@ -157,7 +158,8 @@ time (106).
 no to an open question like "Would you like something else?", which gets three dishes by name (109).
 
 **Which dish comes first** is rating minus a fiftieth of the minutes (117). Same-named dishes are one line with options (119).
-Restaurants come by how many different dishes the user can have there (118). Above 60 minutes, our code names something quicker (113).
+Restaurants come by how many different dishes the user can have there (118). Every preview above 60 minutes says so and
+names something quicker, first from the same restaurant (130).
 If nothing is spicy enough, the spiciest dishes there are come instead, and Genie says so (110).
 
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also
@@ -196,6 +198,13 @@ database, and our code reads a price limit like "under ₹400" from the user's m
 - **Few connections.** Each copy uses at most 5, because Neon's direct address allows only about 105 (126).
 - **The chat stream** goes straight from the function to the browser (128, 129).
 - **Database.** Postgres when deployed, SQLite on a laptop. The tests run on both (35, 37).
+
+## Evals
+
+`python -m evals.run` starts the real server on a new SQLite file and plays a user: the sentence of an intent, then "yes" to the preview. The judge is
+code. It reads the cart and the order from the database, and the raw files in `data/`, and it does not use our own safety rules, so it can catch a
+mistake in them (134). 17 of the 40 intents ask for something that no open restaurant in that city has. Genie passes those if it says so (135).
+Results: [evals/results/real.md](evals/results/real.md).
 
 ## Known limits
 

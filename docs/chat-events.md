@@ -43,7 +43,8 @@ type ChatEvent =
   // A tool begins. `summary` is ready to show.
   | { event: "tool_start"; data: { id: number; tool: string; summary: string } }
 
-  // The same `id` is finished. `ok: false` means the shop refused, and `summary` says why.
+  // The same `id` is finished. `summary` says what was done, like "Previewed your order". `ok: false` means the shop refused:
+  // then `summary` says what was tried, and why it failed.
   | { event: "tool_end"; data: { id: number; tool: string; ok: boolean; summary: string;
                                  details: { input: object; output: object } } }
 

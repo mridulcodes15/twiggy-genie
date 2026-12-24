@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Order food by chatting with Genie on the web, or from any AI assistant over MCP. Work in progress: the evals are next.
+Order food by chatting with Genie on the web, or from any AI assistant over MCP. It is judged by [evals](#evals) with 40 sample requests.
 
 - How it is built: [ARCHITECTURE.md](ARCHITECTURE.md)
 - Why it is built that way: [DECISIONS.md](DECISIONS.md)
@@ -154,6 +154,49 @@ pytest --postgres    # on TEST_DATABASE_URL, in a temporary schema that is delet
 
 The Postgres run takes several minutes when the database is far away. Run it before each deployment:
 some locking mistakes only show up there.
+
+## Evals
+
+40 sample requests from `data/intents.json`, each through the whole app: a real server, the real agent and models, the MCP tools, a real order in a
+local SQLite file. A judge in code checks the final cart and order against the raw dataset. Run on 25 December 2026:
+
+| | First try | Latest try |
+|---|---|---|
+| Intents run | 40 of 40 | 40 of 40 |
+| **Task success** | **30 of 40 (75%)** | **40 of 40 (100%)** |
+| Clear: the right order is placed | 17 of 17 (100%) | 17 of 17 (100%) |
+| Ambiguous: asks, and chooses nothing | 6 of 6 (100%) | 6 of 6 (100%) |
+| Infeasible by data: says so honestly | 7 of 17 (41%) | 17 of 17 (100%) |
+| **Constraint violations** | 0 | 0 |
+| Tool calls per intent, average | 1.9 | 2.0 |
+| Seconds per intent, median / slowest | 1.2 / 2.5 | 1.7 / 10.1 |
+| Cost per intent, average | $0.00089 | $0.00094 |
+| Cost of all, at list price | $0.0356 | $0.0374 |
+
+Cost is tokens times list price. We used the free plans, so nothing was paid. No conversation failed because of a provider; two requests met a rate limit, and the next model took over.
+
+- **Infeasible by data:** 17 requests ask for something that no open restaurant in that city has, such as egg fried rice without egg. Genie passes if it says so.
+- **First try and latest try:** the first run showed two faults. An empty search ended in "May I relax the price?" without saying that there is nothing, and Genie could not
+  look up a restaurant by name. Both were fixed, and the ten failed requests were run again, plus five others as a check. The failed runs are still in the report.
+- **What this does not show:** the latest column mixes two versions of the code, because the free quota did not allow all 40 twice. Only one run was made of most requests, and a
+  model does not answer the same way every time. No request in the set that can be ordered costs more than ₹2,000, so the second question for big orders is covered by the tests only.
+
+The report has every request, every failure, and a query for each request that is impossible: [evals/results/real.md](evals/results/real.md).
+
+```powershell
+.venv\Scripts\python -m evals.run
+```
+
+runs what is not done yet, and stops when today's free quota is used up. The same command goes on later. More:
+
+| Option | Meaning |
+|---|---|
+| `--limit 3` | at most 3 requests |
+| `--practice` | the scripted model, to try the evals without quota. Its results are kept apart |
+| `--again 5,6 --note "what was changed"` | run these once more. The old runs stay |
+| `--report` | only write the report again |
+
+To start from zero, move `evals/results/real.jsonl` away.
 
 ## Deploy
 

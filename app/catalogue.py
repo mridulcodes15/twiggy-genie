@@ -84,12 +84,14 @@ def find_matches(db: Session, user: User, filters: SearchFilters) -> list[Match]
 
     matches = []
     for restaurant in db.scalars(query):
+        if filters.restaurant and not _is_called(restaurant, filters.restaurant):
+            continue
         travel = travel_minutes(restaurant, city, user.location)
         dishes = [d for d in restaurant.dishes if _dish_matches(d, user, filters, travel)]
         if dishes:
             choice = len({base_name(d.name) for d in restaurant.dishes if dish_allowed(d, user).allowed})
             matches.append(Match(restaurant, travel, dishes, choice))
-    if filters.dish or filters.cuisine or filters.restaurant_id:
+    if filters.dish or filters.cuisine or filters.restaurant or filters.restaurant_id:
         return matches  # they asked for exactly this
     return [match for match in matches if match.choice >= MIN_CHOICE] or matches  # better little than nothing
 
@@ -124,6 +126,13 @@ def _why_nothing(db: Session, user: User, filters: SearchFilters) -> SearchRespo
         place = db.get(Restaurant, filters.restaurant_id)
         return SearchResponse(restaurants=[], note=f"{place.name if place else 'This restaurant'} has nothing that fits "
                                                    "both your wishes and your food rules.")
+    if filters.restaurant:
+        places = [r for r in db.scalars(select(Restaurant).where(Restaurant.city == find_city(user.city)))
+                  if _is_called(r, filters.restaurant)]
+        if not places:
+            return SearchResponse(restaurants=[], note=f"There is no restaurant called {filters.restaurant} in {user.city}.")
+        if not any(place.is_open for place in places):
+            return SearchResponse(restaurants=[], note=f"{places[0].name} is closed.")
     cuisines = db.scalars(select(Restaurant.cuisine).distinct().order_by(Restaurant.cuisine)).all()
     if filters.cuisine and filters.cuisine.strip().lower() not in [c.lower() for c in cuisines]:
         return SearchResponse(restaurants=[], note=f"There is no cuisine called {filters.cuisine}. "
@@ -175,6 +184,12 @@ def _name_matches(dish: Dish, search: str) -> bool:
     """Whole words, so 'egg' does not find 'Veggie Bowl'."""
     wanted = _words(search)
     return bool(wanted) and wanted <= _words(dish.name)  # <= means "is a subset of"
+
+
+def _is_called(restaurant: Restaurant, search: str) -> bool:
+    """'spice house 64' finds 'Spice House 64', and 'spice house' finds every Spice House."""
+    wanted = _words(search)
+    return bool(wanted) and wanted <= _words(restaurant.name)
 
 
 def _dish_matches(dish: Dish, user: User, filters: SearchFilters, travel: int) -> bool:

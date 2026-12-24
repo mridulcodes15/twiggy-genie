@@ -270,3 +270,25 @@ def test_an_unsafe_dish_comes_with_its_reason(client, login):
     found = client.get(URL, headers=login("veg", ["peanut"]), params={"dish": "lemon rice"}).json()
     assert found["restaurants"] == [] and "peanut" in found["note"]
     assert found["refused_dish"]["allowed"] is False and "peanut" in found["refused_dish"]["reason"]
+
+
+def test_a_restaurant_can_be_found_by_its_name(client, login):
+    def search(name, **profile):
+        return client.get("/api/restaurants", headers=login(**profile), params={"restaurant": name}).json()
+
+    found = search("dosa junction 7")["restaurants"]
+    assert [place["id"] for place in found] == ["R007"]
+    assert len(search("Junction")["restaurants"]) > 1  # a part of the name is enough
+    assert search("Spice House 7")["note"] == "There is no restaurant called Spice House 7 in Bengaluru."
+    assert "There is no restaurant called" in search("Dosa Junction 7", city="Pune")["note"]  # it is in Bengaluru
+
+
+def test_a_closed_restaurant_is_called_closed(client, login):
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import Restaurant
+    with SessionLocal() as db:
+        closed = db.scalars(select(Restaurant).where(Restaurant.is_open.is_(False))).first()
+    answer = client.get("/api/restaurants", headers=login(city=closed.city), params={"restaurant": closed.name}).json()
+    assert answer["restaurants"] == [] and answer["note"] == f"{closed.name} is closed."
