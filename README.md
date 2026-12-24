@@ -1,14 +1,13 @@
 # Twiggy Genie
 
-Order food by chatting with Genie on the web, or from any AI assistant over MCP. Work in progress: the evals and the
-deployment are next.
+Order food by chatting with Genie on the web, or from any AI assistant over MCP. Work in progress: the evals are next.
 
 - How it is built: [ARCHITECTURE.md](ARCHITECTURE.md)
 - Why it is built that way: [DECISIONS.md](DECISIONS.md)
 
 ## Run the whole app
 
-You need Python 3.11 or newer and Node.js 20.9 or newer. Do the first three commands of "Only the backend" once. Then, on Windows:
+You need Python 3.11 or newer (the live server has 3.12) and Node.js, best version 24. Do the first three commands of "Only the backend" once. Then, on Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Practice
@@ -20,7 +19,7 @@ Open http://localhost:3000 and press **Try the demo**. Ctrl+C stops everything.
 - Without it, the real models answer. They need a key in `.env`, see [Genie](#genie).
 - The script always uses the local SQLite file. An order moves 12 times faster than in real life.
 
-By hand, in two terminals:
+By hand, in two terminals, after `python -m app.seed`:
 
 ```powershell
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
@@ -38,11 +37,10 @@ practice mode refuses to start if that is Postgres.
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+python -m app.seed              # tables, 120 restaurants and 3,000 dishes; once is enough
 uvicorn app.main:app --reload
 ```
-
-The first start creates the tables and loads 120 restaurants and 3,000 dishes from `data/`.
 
 - API docs: http://127.0.0.1:8000/docs
 - MCP server: http://127.0.0.1:8000/mcp
@@ -56,8 +54,8 @@ Settings are environment variables. For local use, copy `.env.example` to `.env`
 |---|---|---|
 | `DATABASE_URL` | Postgres address, `postgres://` or `postgresql://` | a local SQLite file, `twiggy.db` |
 | `TEST_DATABASE_URL` | a separate Postgres for `pytest --postgres` | those tests cannot run |
-| `ALLOWED_ORIGINS` | web apps on other domains that may call us, separated by commas | only pages on localhost |
-| `PROXY_COUNT` | how many proxies the host puts in front of the app, for the demo limit | 1 |
+| `ALLOWED_ORIGINS` | web pages on other domains that may call us, separated by commas | no other pages. Pages on localhost may call us only while the app is not on a host |
+| `PROXY_COUNT` | how many proxies the host puts in front of the app, for the limits per IP address | 1, right for Vercel |
 | `GENIE_FAKE_MODEL` | `1` for practice mode. The server refuses to start with it if it looks like production | the real models |
 | `SIMULATOR_SPEED` | how fast orders move; 60 means one second counts as a minute | 1, real time |
 
@@ -65,7 +63,7 @@ If `.env` holds your real `DATABASE_URL`, the local server uses that real databa
 Leave it empty while developing.
 
 **After an update:** if the server log says `no such column` or `has no column named`, the tables have changed. Stop it, delete `twiggy.db` and start
-again. The file is made anew, and local accounts in it are lost.
+again (`python -m app.seed` or `scripts\dev.ps1`). The file is made anew, and local accounts in it are lost.
 
 ## Demo sessions
 
@@ -123,7 +121,7 @@ $token = (Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/eval/tok
 | `budget` | optional, in rupees; 500 if left out |
 | `address` | optional |
 
-Send the token with every call, to the API and to `/mcp`: `Authorization: Bearer <token>`. It works for 90 days.
+Send the token with every call, to the API and to `/mcp`: `Authorization: Bearer <token>`. It works for 90 days. One address can get 1,000 tokens per hour.
 
 ## Connect MCP Inspector
 
@@ -157,16 +155,98 @@ pytest --postgres    # on TEST_DATABASE_URL, in a temporary schema that is delet
 The Postgres run takes several minutes when the database is far away. Run it before each deployment:
 some locking mistakes only show up there.
 
-## Start on a server
+## Deploy
 
-The host must set `PORT`. The command is also in `Procfile`:
+Two Vercel projects from this one repository: the backend (Python, in Singapore) and the web page. The files `vercel.json` and
+`frontend/vercel.json` hold their settings. The database is a Neon Postgres.
 
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips="*"
+### Environment variables
+
+**Backend project**
+
+| Name | Required | Example |
+|---|---|---|
+| `DATABASE_URL` | yes | `postgresql://USER:PASSWORD@ep-name-123456.ap-southeast-1.aws.neon.tech/DATABASE?sslmode=require` |
+| `GROQ_API_KEY` | one of these two, better both | `gsk_...` |
+| `GEMINI_API_KEY` | see above | the key from Google AI Studio |
+| `ALLOWED_ORIGINS` | yes, once the web page has an address | `https://your-web-project.vercel.app` |
+| `PROXY_COUNT` | no | leave it out. The default, 1, is right for Vercel |
+| `SIMULATOR_SPEED` | no | leave it out for real time |
+| `GROQ_MODEL`, `GROQ_SPARE_MODEL`, `GEMINI_MODEL` | no | only to change a model |
+
+Never set `GENIE_FAKE_MODEL` there: the app would refuse to start. `TEST_DATABASE_URL` stays on your computer.
+
+**Web page project**
+
+| Name | Required | Example |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | yes, or the build stops | `https://your-backend-project.vercel.app` |
+
+It is written into the page during the build, so after a change you must deploy again. Everybody can read it: never put a secret there.
+
+### Step by step
+
+**1. The database.** Create a Neon project in **AWS Asia Pacific 1 (Singapore)**. Press **Connect**, switch **Connection pooling** off, and
+copy the address. It must not contain `-pooler`.
+
+**2. Fill it, once.** In PowerShell, in the project folder. The first line asks for the address and keeps it out of your command history:
+
+```powershell
+$env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "Paste the address" -AsSecureString)).Password
 ```
 
-Set `DATABASE_URL`, and `ALLOWED_ORIGINS` once the web app has an address. Use Neon's direct address (without
-`-pooler`), which is the one that was tested. Choose a server in the same region as the database: every call
-makes several queries, one after another. Point the host's health check at `/health`.
+```powershell
+.venv\Scripts\python scripts\seed_production.py
+```
 
-Check `PROXY_COUNT` for your host. Too low, and all visitors share one demo limit. Too high, and the limit can be avoided.
+```powershell
+Remove-Item Env:DATABASE_URL
+```
+
+It must print `restaurants: 120` and `dishes: 3000`. Running it again changes nothing. The app never does this by itself.
+
+**3. The backend.** Push the repository. In Vercel: **Add New > Project**, choose the repository, leave **Root Directory** as it is, and add the
+variables of the backend, still without `ALLOWED_ORIGINS`. Press **Deploy**, and note the address under **Domains**.
+
+**4. The web page.** **Add New > Project** again with the same repository. Set **Root Directory** to `frontend`, add `NEXT_PUBLIC_API_URL` with the
+backend's address, and deploy.
+
+**5. Introduce them.** In the backend project, add `ALLOWED_ORIGINS` with the address of the web page, starting with `https://`. Then
+**Deployments > ... > Redeploy**. Without this, the page says that it cannot reach the kitchens.
+
+Use the short addresses under **Domains**. The long ones of single deployments ask for a Vercel login, and are not in `ALLOWED_ORIGINS`.
+
+### Test it
+
+In Git Bash, macOS or Linux, with your own address in the first line:
+
+```bash
+API=https://your-backend-project.vercel.app
+curl -i $API/health
+curl $API/health/db
+curl -X POST $API/api/eval/token -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanuts"],"city":"Mumbai","budget":500}'
+```
+
+- Both health checks answer `{"status":"ok"}`. If `/health/db` gives 503, check `DATABASE_URL` and step 2.
+- `x-vercel-id` in the first answer must contain `sin1`: that is Singapore.
+
+With the token from the last answer, watch Genie's answer arrive piece by piece (this uses some of the free quota):
+
+```bash
+TOKEN=paste-the-token
+curl -N -X POST $API/api/chat -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"message":"Something spicy under 400 rupees","conversation_id":"deploy-test-1"}'
+```
+
+Then the MCP server, with MCP Inspector:
+
+```bash
+npx @modelcontextprotocol/inspector --web --transport http --server-url $API/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+Turn on the switch, open **Tools**, and run `search_restaurants`. Last, open the web page and press **Try the demo**.
+
+### Limits
+
+Per hour and IP address: 1,000 test tokens, 20 demo sessions, 60 chat messages. Each running copy of the app counts for itself.

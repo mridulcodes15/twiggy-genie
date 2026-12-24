@@ -1,4 +1,4 @@
-"""Limits how often one caller may do something. Used for demo sessions and chat messages."""
+"""Limits how often one caller may do something. Used for demo sessions, test tokens and chat messages."""
 import threading
 from collections import deque
 
@@ -12,6 +12,7 @@ class RateLimit:
     """At most `calls` per `seconds` for each key, for example each IP address.
 
     The times are kept in memory: IP addresses are never stored, and a restart starts from zero.
+    With several copies of the app, each one counts for itself.
     """
 
     def __init__(self, calls: int, seconds: int):
@@ -48,6 +49,7 @@ def client_ip(request: Request) -> str:
 
     Each proxy adds the address it sees at the END of X-Forwarded-For. A caller can write anything at the
     front, so we count from the end: with one proxy, the last entry is the real one.
+    Vercel is one proxy. It even replaces the whole header, so there is only one entry.
     """
     entries = [e.strip() for line in request.headers.getlist("x-forwarded-for") for e in line.split(",")]
     if 0 < PROXY_COUNT <= len(entries):

@@ -1,0 +1,3 @@
+# Everything for your own computer: the app and its tests.
+-r requirements.txt
+pytest==9.2.0

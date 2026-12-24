@@ -1,13 +1,15 @@
 """Load restaurants and dishes from data/ into the database.
 
-Runs at app startup and does nothing if restaurants are already loaded.
-To run it by hand:  python -m app.seed
+The app never does this by itself. Run it once for a new database, and again whenever you like:
+
+    python -m app.seed                   your own computer (or whatever DATABASE_URL says)
+    python scripts/seed_production.py    the live database
 """
 import json
 from pathlib import Path
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
 from .db import Base, SessionLocal, engine
@@ -69,9 +71,20 @@ def load_catalogue(db: Session) -> bool:
     return True
 
 
-if __name__ == "__main__":
+def prepare_database() -> dict[str, int]:
+    """Create missing tables, load the catalogue if it is missing, and count both. Safe to run twice."""
     Base.metadata.create_all(engine)
-    with SessionLocal() as session:
-        loaded = load_catalogue(session)
-        count = session.query(Dish).count()
-    print(("Loaded" if loaded else "Already loaded:"), count, "dishes")
+    # create_all() never changes a table that exists. An older one would fail later, in front of a user.
+    for table in Base.metadata.sorted_tables:
+        there = {column["name"] for column in inspect(engine).get_columns(table.name)}
+        if missing := [column.name for column in table.columns if column.name not in there]:
+            raise ValueError(f"The table {table.name} is from an older version and lacks: {', '.join(missing)}. "
+                             "Use a new, empty database.")
+    with SessionLocal() as db:
+        load_catalogue(db)
+        return {model.__tablename__: db.scalar(select(func.count()).select_from(model)) for model in (Restaurant, Dish)}
+
+
+if __name__ == "__main__":
+    for name, count in prepare_database().items():
+        print(f"{name}: {count}")

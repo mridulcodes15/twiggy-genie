@@ -6,26 +6,24 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from . import cart, catalogue, chat, demo, location, orders, restrictions, suggestions
 from .auth import create_token, current_user, hash_password, password_matches
-from .db import Base, SessionLocal, engine, get_db
+from .db import get_db
 from .eta import find_city
+from .limits import RateLimit, client_ip
 from .mcp_server import mcp, mcp_app
-from .models import User
+from .models import Dish, User
 from .schemas import Credentials, Profile, ProfileResponse, SignupRequest, TokenResponse
-from .seed import load_catalogue
-from .settings import ALLOWED_ORIGINS
+from .settings import ALLOWED_ORIGINS, ON_A_HOST
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)  # create any missing tables at startup
-    with SessionLocal() as db:
-        load_catalogue(db)  # restaurants and dishes from data/, only on the first start
+    """Runs for every new copy of the app, so it must be quick and must not touch the database: see seed.py."""
     async with mcp.session_manager.run():  # a mounted app's own startup is not run for us
         yield
 
@@ -45,7 +43,7 @@ app.include_router(chat.router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=None if ON_A_HOST else r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
     expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
@@ -69,11 +67,13 @@ def health():
 
 @app.get("/health/db")
 def health_db(db: Session = Depends(get_db)):
-    """Is the database reachable too? The reason stays out of the answer: it can contain the address."""
+    """Can we read a dish? The exact reason stays out of the answer: it can contain the database's address."""
     try:
-        db.execute(text("SELECT 1"))
+        dish = db.scalar(select(Dish.id).limit(1))
     except SQLAlchemyError:
-        raise HTTPException(503, "The database is not reachable")
+        raise HTTPException(503, "The database is not reachable, or its tables are missing")
+    if dish is None:
+        raise HTTPException(503, "The database has no dishes yet")
     return {"status": "ok"}
 
 
@@ -117,9 +117,16 @@ def update_profile(body: Profile, user: User = Depends(current_user), db: Sessio
     return user
 
 
+# Graders make a new user for every test, so this must never be in their way. It only stops a runaway script.
+eval_tokens_per_ip = RateLimit(calls=1000, seconds=60 * 60)
+
+
 @app.post("/api/eval/token", response_model=TokenResponse)
-def eval_token(body: Profile, db: Session = Depends(get_db)):
+def eval_token(body: Profile, request: Request, db: Session = Depends(get_db)):
     """Required by the brief: a fresh user with this profile, and a token for it."""
+    if not eval_tokens_per_ip.allow(client_ip(request)):
+        raise HTTPException(429, "At most 1,000 test tokens per hour from one address. A token works for 90 days, "
+                                 "so you can use one again.", headers={"Retry-After": "3600"})
     user = User(**body.model_dump())
     db.add(user)
     db.commit()

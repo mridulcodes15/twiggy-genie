@@ -48,10 +48,15 @@ foreach ($name in $settings.Keys) {
 
 $backend = $null
 try {
+    Push-Location $root
+    & $python -m app.seed
+    Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw "The local database could not be prepared. The reason is above." }
+
     $arguments = "-m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log"
     $backend = Start-Process $python $arguments -WorkingDirectory $root -NoNewWindow -PassThru
 
-    Write-Host "Starting the backend. The very first time it loads the restaurants."
+    Write-Host "Starting the backend."
     $ready = $false
     foreach ($try in 1..120) {
         if ($backend.HasExited) { throw "The backend stopped. The reason is above." }

@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from . import agent, clock, llm
@@ -141,6 +142,8 @@ async def chat(body: ChatRequest, request: Request,
         while (event := await events.get()) is not None:
             yield event
 
-    # The headers stop proxies from collecting the events and sending them all at the end.
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    # The headers stop proxies from collecting or compressing the events and sending them all at the end.
+    # background: if the browser goes away, the request still lasts until the turn is saved. Otherwise Vercel
+    # would see a finished request and could freeze us in the middle of the turn.
+    return StreamingResponse(stream(), media_type="text/event-stream", background=BackgroundTask(asyncio.wait, [task]),
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

@@ -24,7 +24,7 @@ from .schemas import (CartResponse, Cuisine, Diet, DishId, DishName, MaxEta, Max
                       MenuResponse, MinRating, NewAllergen, NewQuantity, OrderId, OrderOut, PlaceOrderResponse,
                       PreviewResponse, Quantity, RestaurantId, RestrictionRequest, RestrictionResponse, SearchFilters,
                       SearchResponse, SpiceMax, SpiceMin, VegOnly)
-from .settings import ALLOWED_ORIGINS
+from .settings import ALLOWED_ORIGINS, ON_A_HOST
 
 INSTRUCTIONS = """\
 Order food in India for the signed-in user. Their diet, allergens, city and address come from their
@@ -162,7 +162,7 @@ def add_restriction(
 
 
 # Browsers send an Origin header; other programs do not. Only pages from these addresses may call us.
-_origins = ["http://localhost:*", "http://127.0.0.1:*", *ALLOWED_ORIGINS]
+_origins = ALLOWED_ORIGINS if ON_A_HOST else ["http://localhost:*", "http://127.0.0.1:*", *ALLOWED_ORIGINS]
 
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",

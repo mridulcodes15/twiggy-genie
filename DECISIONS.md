@@ -181,12 +181,12 @@ Why: hosts check every few seconds, which would keep Neon awake and use up its f
 31 January.
 Considered: one route that always checks the database.
 
-**39. Connections are tested before use (`pool_pre_ping`).**
+**39. Connections are tested before use (`pool_pre_ping`).** (Since 126 there are more rules.)
 Why: Neon closes idle connections when it sleeps. Without this, the first call afterwards would fail.
 The price is one short extra trip to the database.
 Considered: opening a new connection every time (slower).
 
-**40. CORS allows localhost and the addresses in `ALLOWED_ORIGINS`, without cookies.**
+**40. CORS allows localhost and the addresses in `ALLOWED_ORIGINS`, without cookies.** (Since 128: on a host, not localhost.)
 Why: the web app will be on another domain. People are identified by token, so cookies are not needed.
 The same list is used for the MCP Origin check.
 Considered: allowing every address (`*`). The token would still protect the data, but there is no need for it.
@@ -196,11 +196,11 @@ Why: none of the 40 intents mentions tracking or cancelling, so nothing asks for
 shortens the time to cancel: at 10, the 2 minutes become 12 seconds, and a slow assistant would miss it.
 Considered: 10 or 60, so that graders see an order move. It can be changed on the server at any time.
 
-**42. Exact versions in `requirements.txt`, and Python 3.11 in `.python-version`.**
+**42. Exact versions in `requirements.txt`, and Python 3.11 in `.python-version`.** (Since 124: 3.12.)
 Why: the server then runs what was tested.
 Considered: leaving versions open (a new release could break the live link).
 
-**43. The start command trusts the host's proxy headers.**
+**43. The start command trusts the host's proxy headers.** (Since 123: no start command of our own. Vercel's runtime does this too.)
 Why: otherwise a call to `/mcp/` would be redirected to `http://` instead of `https://`. The demo
 limit does use the caller's IP address, but reads it in its own way that cannot be faked (see 60).
 Considered: the default, which trusts only the same machine.
@@ -290,7 +290,7 @@ It is empty for everybody else, so real users and test users can never be chosen
 Why: no background job to run or to forget.
 Considered: a scheduled job; deleting by "has no email" (that would delete the graders' test users).
 
-**63. The demo has its own route, and `/api/eval/token` is unchanged.** Demo tokens last 24 hours, the others 90 days.
+**63. The demo has its own route, and `/api/eval/token` is unchanged.** (Since 127 it has a very high limit.) Demo tokens last 24 hours, the others 90 days.
 Why: the graders depend on it.
 Considered: one route with an option.
 
@@ -656,3 +656,60 @@ Left as it is: practice mode runs the order faster than its minutes. The bar at 
 
 **122. After falling back to the spiciest dishes (110), our code accepts no further search in that turn.** It names the dish to take.
 Why: a spare model went on looking and then asked the user, although the prompt says not to.
+
+## Vercel
+
+Facts here come from Vercel's and Neon's documentation as of 24 December 2026, and from the source of Vercel's Python runtime (0.29.0).
+
+**123. Two projects from one repository. Vercel starts `app/main.py` directly, and the `Procfile` is gone.**
+Why: Vercel finds a FastAPI `app` in that file and sends every address to it, so `/health`, `/api` and `/mcp` need no routing rules.
+`vercel.json` sets the region (`sin1`, next to the database), the time limit and what to leave out. `data/` is packed by default.
+There is no `.vercelignore`: one in the main folder would also apply to the web page's project, and could hide its files.
+Considered: an `api/index.py` with rewrites (the older way, one more file); one project for both (the task asks for two).
+
+**124. Python 3.12 on the server.** Replaces 3.11 from 42.
+Why: Vercel offers 3.12 to 3.15 and ignores other versions without a word. 3.12 is the closest to what we developed with. All tests pass on
+3.11 and 3.12. `pytest` moved to `requirements-dev.txt`, so it is not packed. Node is pinned to 24, because Vercel would take 26.
+
+**125. Starting the app never touches the database. Tables and data come from one command.**
+Why: Vercel starts new copies all the time. Each would check the tables first, two could create them at once, and a sleeping database
+would make even `/health` slow. `scripts/seed_production.py` runs from a laptop, accepts only a direct Postgres address, prints two
+counts, and names only the kind of an error, because the full text can hold the address. Twice is safe: existing tables and dishes stay.
+If a table is from an older version of the app, it says so, because it cannot repair that.
+`/health/db` reads one dish, so it also notices a forgotten seed. The lifespan function stays, for the MCP server's own start.
+Considered: loading during the build (needs the database there, and runs on every deployment); a migration tool (nothing to migrate yet).
+
+**126. At most 5 database connections for each copy of the app: 2 stay open, 3 more when busy.** Neon's direct address, no pooler.
+The sum: Neon's smallest size (0.25 CU) allows 112 connections, about 105 of them for us. 105 / 5 = 21 copies, all busy at once. One copy serves
+many requests together, and a query from Singapore to Singapore is short, so 5 go a long way. SQLAlchemy's default of 15 would allow 7 copies.
+- `pool_timeout` 15 s: a request waits for a free connection, then fails, instead of waiting for ever.
+- `pool_recycle` 240 s: Neon sleeps after 5 minutes and drops connections. We replace them before that. `pool_pre_ping` catches the rest.
+- `idle_in_transaction_session_timeout` 30 s: see below.
+The lock per user (21) still works, because it is a row lock inside one transaction, and Postgres keeps it, not our program. So it also
+holds between two copies of the app. A request never needs a second connection while it waits for the lock, so waiting requests cannot block
+the one that has it. A test sends 15 at once.
+New danger: Vercel can freeze or stop a copy in the middle of a transaction, with the lock in its hand. Postgres now ends such a transaction
+after 30 silent seconds. This is a setting of the session, one more reason for the direct address: a pooler shares sessions.
+Considered: no pool at all (a new connection for every request is slow); 1 connection (one slow request blocks all).
+
+**127. `/api/eval/token`: 1,000 per hour for each IP address.** `PROXY_COUNT` stays 1.
+Why 1,000: 40 intents with a new user each, a few runs, and hidden tests with their own users come to a few hundred from one address.
+It only stops a script that would fill the free database. A refusal explains what to do, and tokens last 90 days.
+Why 1: Vercel replaces `X-Forwarded-For` with the visitor's address, so the last entry is the only one and cannot be faked.
+Limit: counted in memory (60), so with several copies of the app the real limit is higher. That is fine for a limit meant to be generous.
+Considered: counting in the database (exact, but one more write per call); 100 (a few test runs could reach it).
+
+**128. The browser calls the backend directly, with `NEXT_PUBLIC_API_URL`. On a host, only `ALLOWED_ORIGINS` may.**
+Why: the stream passes one proxy instead of two, and the backend sees the visitor's address. With a rewrite through the web page, all visitors
+could share the address of that page's server, and one limit.
+Pages on localhost may call only while the backend itself runs on a computer. MCP Inspector still works with the live server: its
+calls come from its own program, not from the page (tested). The build stops if the address is missing or has no `https://`.
+Considered: a rewrite in Next.js (no CORS needed, but two proxies, and we could not prove that it streams).
+
+**129. What makes the chat work on Vercel.**
+- Streaming: our function sends each event at once, and `text/event-stream` is not on Vercel's list of compressed types. The new `no-transform` asks
+  other proxies to leave it alone too. Tested with Vercel's build tool and runtime on this computer. Only the live site can prove the last part, Vercel's network.
+- Time: a turn ends after at most 100 s of model time, a conversation is free again after 180 s, and the function may run 300 s, the most on the free plan.
+- A closed browser: Vercel may freeze a copy as soon as the request is over. So the request now lasts until the turn is saved, even if nobody listens.
+- Practice mode: refused with any sign of a host, or any database other than SQLite. New signs: `VERCEL_ENV`, `VERCEL_IPC_PATH`, `AWS_LAMBDA_FUNCTION_NAME`.
+  `VERCEL` alone is not enough, because it can be switched off in the project's settings.

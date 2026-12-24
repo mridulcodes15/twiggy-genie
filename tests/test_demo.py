@@ -129,7 +129,7 @@ def test_limit_message_is_friendly(client):
     assert refused.headers["retry-after"] == "3600"
 
 
-def test_eval_tokens_have_no_limit_and_last_90_days(client, login, clock):
+def test_eval_tokens_are_not_limited_like_demos_and_last_90_days(client, login, clock):
     tokens = [login() for _ in range(25)]
     clock.forward(90 * DAY - 1)
     assert client.get("/api/me", headers=tokens[0]).status_code == 200

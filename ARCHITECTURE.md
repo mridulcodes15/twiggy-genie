@@ -1,7 +1,7 @@
 # Architecture
 
 A first version, written from [DECISIONS.md](DECISIONS.md). Numbers in brackets, like (20), are entries there.
-The evals and the deployment (stage 5) are not done yet.
+The evals are not done yet. The deployment is prepared for Vercel.
 
 ## The big picture
 
@@ -30,7 +30,7 @@ is written once and holds for both (30).
 | `app/main.py` | Starts everything: routes, CORS, health checks, `/mcp` |
 | `app/settings.py` | Reads the environment variables |
 | `app/db.py`, `app/models.py` | Database connection and tables |
-| `app/seed.py` | Checks and loads `data/` on the first start |
+| `app/seed.py` | Creates the tables, checks and loads `data/`. Only by command, never when the app starts (125) |
 | `app/auth.py` | Passwords and bearer tokens |
 | `app/rules.py` | May this user eat this dish? |
 | `app/restrictions.py` | Makes the food rules stricter, never looser |
@@ -191,6 +191,10 @@ database, and our code reads a price limit like "under ₹400" from the user's m
 
 - **Status without a background job.** It is calculated from the time on each read (27), so a restart loses nothing.
 - **No memory between MCP calls** (32), so there can be several servers.
+- **On Vercel.** One Python function in Singapore for `/health`, `/api` and `/mcp`, and a second project for the web page (123). Copies
+  of the function start and stop as needed, so nothing important lives in memory. Starting one does not touch the database (125).
+- **Few connections.** Each copy uses at most 5, because Neon's direct address allows only about 105 (126).
+- **The chat stream** goes straight from the function to the browser (128, 129).
 - **Database.** Postgres when deployed, SQLite on a laptop. The tests run on both (35, 37).
 
 ## Known limits
@@ -199,8 +203,8 @@ database, and our code reads a price limit like "under ₹400" from the user's m
   connects another assistant to `/mcp` gets a server that insists on preview, then order, and on two ids above Rs 2,000. It cannot
   see whether a person was asked: that assistant could call both tools by itself (24).
 - On the free plans Genie can handle only a few dozen messages per day, for all users together (73).
-- The limit per IP address is counted in memory: a restart resets it (60).
+- The limits per IP address are counted in memory: a restart resets them, and each copy of the app counts for itself (60).
 - Without a shared location, delivery time starts at the city centre (11, 66).
 - A misspelled dish name finds nothing (8).
-- Tables are created at startup, but never changed. A later change to a table needs a migration tool or a new database.
-- Only demo sessions are limited per IP address (60). Test tokens and other requests are not.
+- The seed command creates tables, but never changes one. A later change to a table needs a migration tool or a new database.
+- Demo sessions, chat messages and test tokens are limited per IP address (60, 127). Other requests are not.

@@ -15,18 +15,14 @@ import os
 import re
 from collections.abc import Callable, Mapping
 
-log = logging.getLogger("genie")
+from .settings import host_signs
 
-# Hosts set these by themselves. PORT is the general one: nearly every host tells the app its port like that.
-HOST_SIGNS = ("PORT", "RENDER", "RAILWAY_ENVIRONMENT", "FLY_APP_NAME", "K_SERVICE", "DYNO", "VERCEL",
-              "WEBSITE_SITE_NAME", "KUBERNETES_SERVICE_HOST")
+log = logging.getLogger("genie")
 
 
 def production_signs(environment: Mapping[str, str], database_url: str) -> list[str]:
-    """Why this looks like a real server. An empty list means: somebody's own computer."""
-    signs = [f"{name} is set" for name in HOST_SIGNS if environment.get(name)]
-    if environment.get("APP_ENV", "").lower() == "production":
-        signs.append("APP_ENV is production")
+    """Practice mode is even stricter than host_signs(): a real database is enough to refuse."""
+    signs = host_signs(environment)
     if not database_url.startswith("sqlite"):
         signs.append("the database is not a local SQLite file")
     return signs

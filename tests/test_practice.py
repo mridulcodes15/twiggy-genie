@@ -6,7 +6,8 @@ import sys
 import pytest
 
 from app import chat, llm
-from app.practice import HOST_SIGNS, PracticeModel, production_signs
+from app.practice import PracticeModel, production_signs
+from app.settings import HOST_SIGNS
 from tests.test_chat import read_events
 
 LOCAL = "sqlite:///./twiggy.db"

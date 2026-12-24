@@ -23,6 +23,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{folder.name}/live.db"  # before the ap
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.seed import prepare_database  # noqa: E402
 
 PROFILE = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500, "address": "12 Test Street"}
 if "--jain" in sys.argv:
@@ -60,6 +61,7 @@ genie_log.setLevel(logging.INFO)
 genie_log.propagate = False
 logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("mcp").setLevel(logging.WARNING)
+prepare_database()
 with TestClient(app) as client:
     token = client.post("/api/eval/token", json=PROFILE).json()["token"]
     for message in MESSAGES:

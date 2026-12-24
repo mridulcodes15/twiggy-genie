@@ -62,9 +62,18 @@ def client():
     from fastapi.testclient import TestClient
 
     from app.main import app
+    from app.seed import prepare_database
 
+    prepare_database()  # the app itself never does this
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def fresh_token_limit():
+    """Every test makes users with test tokens, all from one address. Together they must never reach the limit."""
+    from app.main import eval_tokens_per_ip
+    eval_tokens_per_ip.reset()
 
 
 @pytest.fixture
