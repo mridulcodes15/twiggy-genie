@@ -42,3 +42,23 @@ def test_signup_login_and_profile_update(client):
 
     updated = client.put("/api/me", headers=bearer(token), json={**PROFILE, "diet": "jain"})
     assert updated.json()["diet"] == "jain"
+
+
+def test_a_taken_email_is_known_at_the_first_step(client):
+    new = {"email": "First.Step@example.com", "password": "long-enough-1", "diet": "veg", "city": "Pune"}
+    check = lambda email: client.post("/api/signup/check", json={"email": email})
+    assert check(new["email"]).status_code == 204
+    assert client.post("/api/signup", json=new).status_code == 201
+    taken = check("first.step@EXAMPLE.com")
+    assert taken.status_code == 409 and taken.json()["detail"] == "That email is already registered"
+    assert check("not an email").status_code == 422
+
+
+def test_nobody_can_try_a_long_list_of_emails(client):
+    """The sign-up itself gives the same answer, so both count for one limit."""
+    from app.main import email_checks_per_ip
+    for number in range(email_checks_per_ip.calls):
+        client.post("/api/signup/check", json={"email": f"person{number}@example.com"})
+    assert client.post("/api/signup/check", json={"email": "one.more@example.com"}).status_code == 429
+    new = {"email": "one.more@example.com", "password": "long-enough-1", "diet": "veg", "city": "Pune"}
+    assert client.post("/api/signup", json=new).status_code == 429

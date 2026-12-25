@@ -103,3 +103,43 @@ def test_ten_at_the_office(talk, login):
     preview = talk(me, "Paneer for 10 at the office").all("preview")[0]
     assert preview["cart"]["items"][0]["quantity"] == 10 and preview["needs_second_confirmation"]
     assert talk(me, "make it two").all("preview")[0]["cart"]["items"][0]["quantity"] == 2
+
+
+def cart_after(talk, me, message):
+    return {item["name"]: item["quantity"] for item in talk(me, message).all("preview")[0]["cart"]["items"]}
+
+
+def test_it_does_what_was_said_with_the_cart(talk, login):
+    """It turned "make it six" into one portion, a swap of three into one, and "add" into a swap."""
+    me = login("veg", ["peanut"], "Delhi")
+    assert list(cart_after(talk, me, "paneer butter masala for four").values()) == [4]
+    first = cart_after(talk, me, "make it six")
+    assert list(first.values()) == [6]
+    both = cart_after(talk, me, "add jeera rice for 2")
+    assert both.items() > first.items() and len(both) == 2
+    me = login("veg", ["peanut"], "Delhi")
+    cart_after(talk, me, "paneer butter masala for three")
+    assert list(cart_after(talk, me, "swap it for something mild").values()) == [3]
+
+
+def test_a_dish_that_fits_already_stays(talk, login):
+    """"Medium spicy is fine" changed a dish with 4.7 stars into a dearer one with 3.4."""
+    me = login("jain", [], "Pune")
+    assert cart_after(talk, me, "something spicy") == cart_after(talk, me, "medium spicy is fine")
+
+
+@pytest.mark.parametrize("message", ["hi", "bhook lagi hai", "kuch khilao"])
+def test_small_talk_is_no_dish(talk, login, message):
+    events = talk(login(), message)
+    assert events.text.count("?") == 1 and not events.all("tool_start")
+
+
+@pytest.mark.parametrize("message, city, word", [("panner buter masala", "Delhi", "Paneer"), ("chiken biryani", "Mumbai", "Chicken"),
+                                                 ("kuch teekha khilao", "Pune", "")])
+def test_the_usual_typing_mistakes(talk, login, message, city, word):
+    assert word in next(iter(cart_after(talk, login(city=city), message)))
+
+
+def test_fast_and_cheap(talk, login):
+    cart = talk(login(city="Mumbai"), "something fast and cheap").all("preview")[0]["cart"]
+    assert cart["total"] <= 200 and cart["eta_minutes"] <= 30

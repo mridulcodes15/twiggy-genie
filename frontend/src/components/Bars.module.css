@@ -5,6 +5,7 @@
   align-items: center;
   justify-content: center;
   gap: 0 10px;
+  min-height: 34px;
   padding: 0 16px;
   background: var(--marigold-soft);
   font-size: 15px;

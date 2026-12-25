@@ -1,6 +1,7 @@
 /** The real server. The only file that knows addresses, the token and HTTP. */
 import type { Api } from "./api";
-import type { ChatEvent, User } from "./types";
+import { forgetChat, savedConversation } from "./memory";
+import type { ChatEvent, Order, User } from "./types";
 
 const ADDRESS = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 const NO_CONTACT = "I can't reach the kitchens. Check your internet, then try again.";
@@ -78,20 +79,31 @@ export const serverApi: Api = {
     try {
       return await call("GET", "/api/me");
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) sessionStorage.removeItem(TOKEN);
+      if (error instanceof ApiError && error.status === 401) {
+        sessionStorage.removeItem(TOKEN);
+        forgetChat();
+      }
       return null;
     }
   },
   startDemo: (answers) => enter("/api/demo/session", answers),
   login: (email, password) => enter("/api/login", { email, password }),
+  async checkEmail(email) {
+    await send("POST", "/api/signup/check", { email });
+  },
   signUp: (email, password, answers) => enter("/api/signup", { email, password, ...answers }),
-  signOut: () => sessionStorage.removeItem(TOKEN),
+  signOut() {
+    const conversation = savedConversation();
+    if (conversation) send("DELETE", `/api/chat/${conversation}`).catch(() => {}); // uses the token before it goes, one line below
+    sessionStorage.removeItem(TOKEN);
+    forgetChat();
+  },
 
   changeProfile: (change) => call("PATCH", "/api/me", change),
   shareLocation: (location) => call("PUT", "/api/me/location", location),
   removeLocation: () => call("DELETE", "/api/me/location"),
 
-  openPlaces: () => call("GET", "/api/restaurants"),
+  openPlaces: () => call("GET", "/api/restaurants?sort=best_match"),
   suggestions: () => call("GET", "/api/suggestions"),
   menu: (restaurantId) => call("GET", `/api/restaurants/${encodeURIComponent(restaurantId)}/menu`),
 
@@ -100,10 +112,11 @@ export const serverApi: Api = {
   setQuantity: (dishId, quantity) => call("PATCH", path(dishId), { quantity }),
   removeDish: (dishId) => call("DELETE", path(dishId)),
 
+  orders: async () => (await call<{ orders: Order[] }>("GET", "/api/orders")).orders,
   order: (id) => call("GET", `/api/orders/${id}`),
   cancelOrder: (id) => call("POST", `/api/orders/${id}/cancel`),
 
-  async chat(message, conversation_id, onEvent, confidence) {
-    await readEvents(await send("POST", "/api/chat", { message, conversation_id, confidence }), onEvent);
+  async chat(message, conversation_id, onEvent, after_reload, confidence) {
+    await readEvents(await send("POST", "/api/chat", { message, conversation_id, after_reload, confidence }), onEvent);
   },
 };

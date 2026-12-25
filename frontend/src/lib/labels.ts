@@ -5,6 +5,13 @@ import type { Cart, Diet, MenuDish } from "./types";
 const indianNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 export const rupees = (amount: number) => `₹${indianNumber.format(amount)}`;
 
+// India, wherever the browser is: Genie means the same Friday, see app/which_order.py.
+const indianDay = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata",
+});
+/** "Fri, 18 Dec, 7:30 pm" */
+export const dayAndTime = (date: string) => indianDay.format(new Date(date));
+
 export const EMPTY_CART = { restaurant: null, items: [], total: 0, eta_minutes: null, problems: [] };
 
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];

@@ -90,7 +90,7 @@ def test_unsafe_dishes_are_refused_with_a_reason(client, login):
     fish = next(d["id"] for d in DISHES if d["name"] == "Fish Fry")
     peanut = next(d["id"] for d in DISHES if "peanut" in d["allergens"])
     cases = [
-        (login("veg"), "D0002", "nonveg"),
+        (login("veg"), "D0002", "non-veg"),
         (login("jain"), "D0001", "Jain"),
         (login("nonveg", ["nuts"]), "D0003", "nuts"),
         (login("nonveg", ["peanuts"]), peanut, "peanut"),

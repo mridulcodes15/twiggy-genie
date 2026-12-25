@@ -5,7 +5,7 @@ export type VegType = "veg" | "egg" | "nonveg";
 export type Location = { latitude: number; longitude: number };
 
 /** What a user can edit. */
-export type Profile = { diet: Diet; allergens: string[]; city: string; address: string; budget: number };
+export type Profile = { diet: Diet; allergens: string[]; city: string; address: string; budget: number }; // budget 0: never named one
 
 /** One change by a tap. What is left out stays as it is. */
 export type ProfileChange = Partial<Omit<Profile, "allergens">> & { add_allergens?: string[]; remove_allergens?: string[] };
@@ -44,8 +44,11 @@ export type MenuDish = {
 export type Menu = { restaurant: Restaurant; dishes: MenuDish[] };
 export type Suggestion = { text: string; dish: string; cuisine: string };
 
+/** An open restaurant in the list. Price and time are about the dishes that this user can have. */
+export type Place = Restaurant & { typical_price: number; eta_minutes: number; dishes: MenuDish[] };
+
 export type SearchResponse = {
-  restaurants: (Restaurant & { eta_minutes: number; dishes: MenuDish[] })[];
+  restaurants: Place[];
   note: string | null; // why the list is empty
   refused_dish: MenuDish | null; // the dish exists, but it is not safe for this user
 };
@@ -92,6 +95,9 @@ export type Order = {
   total: number;
   minutes_left: number;
   can_cancel: boolean;
+  delivery_city: string;
+  delivery_address: string; // empty if the profile had none
+  placed_at: string; // date and time
 };
 
 /** What the chat endpoint sends while Genie works. */
@@ -107,6 +113,8 @@ export type ChatEvent =
   | { event: "preview"; data: Preview }
   | { event: "order"; data: Order }
   | { event: "profile"; data: Pick<User, "diet" | "allergens" | "unknown_allergens"> }
+  | { event: "past_orders"; data: { orders: Order[] } } // "which one do you mean?"
+  | { event: "replace_cart"; data: { order_id: number } } // "your cart is not empty: shall I replace it?"
   | { event: "food_choice"; data: object } // only the user's tap can change it, so show the button
   | { event: "error"; data: { message: string; can_retry: boolean } }
   | { event: "done"; data: { tool_calls: number; input_tokens: number; output_tokens: number } };
@@ -122,14 +130,15 @@ export type Step = {
 
 /**
  * open: a yes counts. waiting: a message is on its way. changed: the cart moved on, so it needs a new look.
+ * reloaded: it was open when the page was loaded again, so it needs a new look too.
  * held: a big order after the first yes. placed: ordered. old: a newer message closed it.
  */
-export type TicketStatus = "open" | "waiting" | "changed" | "held" | "placed" | "old";
+export type TicketStatus = "open" | "waiting" | "changed" | "reloaded" | "held" | "placed" | "old";
 
 /** Everything that can appear in the conversation, from top to bottom. */
 export type ChatItem = { id: string } & (
   | { kind: "user"; text: string }
-  | { kind: "reply"; text: string }
+  | { kind: "reply"; text: string; restored?: boolean } // restored: it was here before a reload, so it does not appear word by word
   | { kind: "activity"; steps: Step[] }
   | { kind: "loading" } // skeleton shapes where dishes are about to appear
   | { kind: "dishes"; place: Restaurant; dishes: MenuDish[] }
@@ -139,6 +148,8 @@ export type ChatItem = { id: string } & (
   | { kind: "switch"; dish: MenuDish; place: Restaurant } // the cart is from another kitchen
   | { kind: "preview"; status: TicketStatus; preview: Preview }
   | { kind: "order"; order: Order }
+  | { kind: "past"; orders: Order[] } // to choose one of them
+  | { kind: "replace"; orderId: number } // the cart is not empty, and an old order would replace it
   | { kind: "error"; message: string; retryText: string | null; confidence?: number } // confidence: it was spoken
 );
 

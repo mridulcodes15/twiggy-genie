@@ -38,6 +38,11 @@ export function Composer({ genie }: { genie: Genie }) {
             <Icon name="pan" size={20} /> Restaurants
           </button>
         )}
+        {genie.orders.length > 0 && (
+          <button className={styles.browse} onClick={() => genie.show("orders")}>
+            <Icon name="note" size={20} /> Your orders
+          </button>
+        )}
         {voice.canListen && voice.canSpeak && (
           <button
             className={speaking ? styles.muteSpeaking : styles.mute} onClick={voice.toggleMute}

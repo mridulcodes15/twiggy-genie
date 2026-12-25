@@ -1,6 +1,7 @@
 "use client";
 /** Where the food is: five steps, the current one, and the minutes left. */
 import { motion } from "motion/react";
+import { rupees } from "@/lib/labels";
 import { ORDER_STEPS, type Order, type OrderStep } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { Icon } from "./Icons";
@@ -37,6 +38,9 @@ export function OrderCard({ order, genie }: { order: Order; genie: Genie }) {
             {order.restaurant_name} · Order {order.id}
           </p>
           <p>{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
+          <p>
+            <strong className="numbers">{rupees(order.total)}</strong> · To {[order.delivery_address, order.delivery_city].filter(Boolean).join(", ")}
+          </p>
         </div>
         {!cancelled && step < lastStep && (
           <p className={styles.eta}>

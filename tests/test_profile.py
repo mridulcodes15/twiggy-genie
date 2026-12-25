@@ -122,7 +122,7 @@ def test_a_new_allergy_warns_about_an_order_on_its_way(login, shop, change):
 # ---------- What Genie understands by itself ----------
 
 @pytest.mark.parametrize("text", [
-    "butter chicken", "chicken biryani for two", "Something non-veg please", "why is there no chicken?", "swap the paneer for chicken",
+    "butter chicken", "chiken biriyani", "chicken biryani for two", "Something non-veg please", "why is there no chicken?", "swap the paneer for chicken",
     "egg biryani", "make me nonveg", "seafood"])
 def test_wishes_outside_veg_and_jain(text):
     assert outside_choice(text, "veg").startswith("Your food choice is set to Veg, so I'm not showing ")

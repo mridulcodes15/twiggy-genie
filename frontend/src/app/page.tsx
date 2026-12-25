@@ -9,6 +9,7 @@ import { Chat } from "@/components/Chat";
 import { Composer } from "@/components/Composer";
 import { Flights } from "@/components/Flights";
 import { FoodPanel } from "@/components/FoodPanel";
+import { OrdersPanel } from "@/components/PastOrders";
 import { PlacePanel } from "@/components/PlacePanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { Sheet } from "@/components/Sheet";
@@ -21,6 +22,7 @@ import styles from "./page.module.css";
 
 const TITLES: Record<Panel, string> = {
   cart: "Your cart", place: "Where are you?", food: "What do you eat?", unfit: "What to do with your cart", profile: "Your profile",
+  orders: "Your orders",
 };
 
 export default function Page() {
@@ -47,13 +49,14 @@ export default function Page() {
   );
 }
 
-/** The app itself. It is the same for everybody; only the note at the top belongs to the demo. */
+/** The app itself. It is the same for everybody, in the demo and with an account. */
 function Shop({ user, onLeave }: { user: User; onLeave: (next: FirstScreen) => void }) {
   const genie = useGenie(user, () => onLeave("login"));
 
   /** The tracking card lives in the chat. This brings it into view. */
   const showOrder = () => {
     genie.closePanel();
+    genie.findOrder(); // a new card comes into view by itself
     const cards = document.querySelectorAll("[data-order]");
     cards[cards.length - 1]?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
@@ -63,7 +66,7 @@ function Shop({ user, onLeave }: { user: User; onLeave: (next: FirstScreen) => v
   return (
     <>
       <div className={styles.app}>
-        {user.is_demo && <DemoNote onSignUp={() => onLeave("signup")} />}
+        <DemoNote onSignUp={user.is_demo ? () => onLeave("signup") : undefined} />
         <TopBar genie={genie} onOrder={showOrder} />
         <main className={styles.chat}>
           <Chat genie={genie} />
@@ -79,6 +82,7 @@ function Shop({ user, onLeave }: { user: User; onLeave: (next: FirstScreen) => v
         {genie.panel && (
           <Sheet key={genie.panel} title={TITLES[genie.panel]} onClose={genie.closePanel}>
             {genie.panel === "cart" && <CartPanel genie={genie} onLeave={genie.closePanel} />}
+            {genie.panel === "orders" && <OrdersPanel genie={genie} />}
             {genie.panel === "place" && <PlacePanel genie={genie} />}
             {genie.panel === "food" && <FoodPanel genie={genie} />}
             {genie.panel === "unfit" && <CartQuestion genie={genie} />}

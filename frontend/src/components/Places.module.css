@@ -7,6 +7,26 @@
   font-size: 23px;
 }
 
+.sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-bottom: 12px;
+  color: var(--ink-soft);
+}
+
+.sort select {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 2px solid var(--sand);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+}
+
 .note {
   margin-bottom: 14px;
   color: var(--stop);

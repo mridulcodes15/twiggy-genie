@@ -1,5 +1,6 @@
 """The agent's side of the MCP tools: calling them, and wording the results for the model and for people."""
 import json
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
@@ -44,6 +45,8 @@ DOING = {
     "view_cart": "Looking at your cart",
     "preview_order": "Working out the total",
     "place_order": "Sending your order",
+    "list_orders": "Looking at your past orders",
+    "order_again": "Filling your cart with that order",
     "add_restriction": "Updating your food rules",
     "track_order": "Checking your order",
     "cancel_order": "Cancelling your order",
@@ -209,25 +212,33 @@ TRIED = {
     "view_cart": "Tried to look at your cart",
     "preview_order": "Tried to preview your order",
     "place_order": "Tried to place your order",
+    "list_orders": "Tried to look at your past orders",
+    "order_again": "Tried to order that again",
     "add_restriction": "Tried to save your food rules",
     "track_order": "Tried to check your order",
     "cancel_order": "Tried to cancel your order",
 }
 
 
-def summary(name: str, arguments: dict, result: ToolResult) -> str:
-    """One line for the "What I did" list: what was done, not what came out. Genie's words and the cards say that."""
+def for_people(reason: str) -> str:
+    """The shop's reason without what only programs need: dish ids, and "Not allowed", which is clear already."""
+    return re.sub(r" \(D\d+\)|Not allowed: |This order cannot be placed\. ", "", reason)
+
+
+def summary(name: str, arguments: dict, result: ToolResult, removed: str = "") -> str:
+    """One line for the "What I did" list: what was done, not what came out. Genie's words and the cards say that.
+    removed: the name of a dish that went out of the cart. The result does not have it any more."""
     data = result.data
     if not result.ok:
-        return f"{TRIED[name]}: {result.refusal}"
+        return f"{TRIED[name]}: {for_people(result.refusal)}"
     if name == "search_restaurants":
-        return f"{TRIED[name]}: {data['note']}" if data["note"] else f"Found {_count(len(data['restaurants']), 'open place')}"
+        return f"{TRIED[name]}: {for_people(data['note'])}" if data["note"] else f"Found {_count(len(data['restaurants']), 'open place')}"
     if name == "get_menu":
         return f"Read the menu of {data['restaurant']['name']}"
     if name in ("add_to_cart", "update_cart"):
         dish = next((item["name"] for item in data["items"] if item["dish_id"] == arguments["dish_id"]), None)
         if dish is None:
-            return "Took a dish out of your cart"
+            return f"Took {removed or 'a dish'} out of your cart"
         return f"Added {dish} to your cart" if name == "add_to_cart" else f"Changed {dish} to {arguments['quantity']}"
     if name == "view_cart":
         return "Looked at your cart"
@@ -238,6 +249,11 @@ def summary(name: str, arguments: dict, result: ToolResult) -> str:
         return "Previewed your order"
     if name == "place_order":
         return f"Placed order {data['order']['id']}" if data["placed"] else "Held back a big order until your second yes"
+    if name == "list_orders":
+        return "Looked at your past orders"
+    if name == "order_again":
+        number = arguments["order_id"]
+        return f"Put order {number} in your cart" if data["added"] else f"Kept your cart, and asked before putting order {number} in"
     if name == "cancel_order":
         return f"Cancelled order {data['id']}"
     return f"Checked order {data['id']}: {data['status'].replace('_', ' ').lower()}"

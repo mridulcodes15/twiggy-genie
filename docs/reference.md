@@ -26,7 +26,12 @@ again (`python -m app.seed` or `scripts\dev.ps1`). The file is made anew, and lo
 `POST /api/demo/session` with `{"diet": "veg", "allergens": ["peanut"], "city": "Mumbai"}` creates a demo user and
 returns a token for 24 hours. `diet` is `nonveg`, `veg`, `jain` or `eggetarian`, and `allergens` may be left out. Instead of `city` you can send
 `"location": {"latitude": 19.07, "longitude": 72.88}`, and the nearest city is taken. Neither has a default: anything missing or unknown is a 422.
-`POST /api/signup` takes the same fields, with `email` and `password`. At most 20 per hour from one IP address. Older demo users are deleted whenever a new one starts.
+At most 20 per hour from one IP address. Older demo users are deleted whenever a new one starts.
+
+## Sign-up
+
+`POST /api/signup` takes the same fields, with `email` and `password`. `POST /api/signup/check` with `{"email": "..."}` says before that whether the email is free: 204, or 409 if it has an account.
+Together they can be called 40 times per hour from one IP address.
 
 ## Location
 
@@ -56,8 +61,24 @@ What each city has for each food choice, without allergies, as open restaurants 
 
 ## The usual budget
 
-It is part of the profile, 500 rupees for one whole order if nothing else is set. `search_restaurants` returns it as `usual_budget`, because an MCP client cannot see the profile.
+It is part of the profile. With a test token it is 500 rupees for one whole order if nothing else is set. Somebody who signs up or starts the demo is not asked, so it is 0:
+"never named one", and there is no warning until they set it in the profile. `search_restaurants` returns it as `usual_budget`, because an MCP client cannot see the profile.
 `preview_order` returns a `budget_warning` above it. Nothing is refused for it. For a hard limit, call `preview_order` with `max_total`.
+
+## Past orders
+
+`GET /api/orders` answers `{"orders": [...]}`: the user's latest 30 orders with their status, the newest first. The MCP tool is `list_orders`.
+
+`POST /api/orders/{id}/again` with `{"replace_cart": false}` puts one of them into the cart at today's prices. It orders nothing. The MCP tool is `order_again`. The answer:
+
+- `added`: false if the cart is not empty. Then nothing has changed: ask the user, and send `replace_cart: true` if they agree.
+- `changes`: sentences about new prices and dishes that are left out. `cart`: the cart as it is now.
+- 409 if nothing of it is possible: the restaurant is closed or in another city, or no dish is left. The cart stays as it was.
+
+## The list of restaurants
+
+`GET /api/restaurants?sort=best_match` puts well rated and quick places first. Without `sort`, places with more fitting dishes come first, as in `search_restaurants`.
+`typical_price` is the middle price of the dishes that this user can have there.
 
 ## Suggestions
 

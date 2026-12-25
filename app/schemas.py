@@ -98,7 +98,7 @@ class NewUser(BaseModel):
     city: ServedCity | None = None
     location: Location | None = None  # instead of the city
     address: str = Field(default="", max_length=300)
-    budget: int = Field(default=500, gt=0, le=100_000)
+    budget: int = Field(default=0, ge=0, le=100_000)  # 0: not asked, so Genie never says "above your usual budget"
 
     @field_validator("allergens")
     @classmethod
@@ -110,6 +110,10 @@ class NewUser(BaseModel):
         if (self.city is None) == (self.location is None):
             raise ValueError("send a city or a location")
         return self
+
+
+class NewEmail(BaseModel):
+    email: EmailStr
 
 
 class Credentials(BaseModel):
@@ -137,6 +141,7 @@ class ProfileResponse(Profile):
 
     id: int
     email: str | None
+    budget: int  # 0 if they never named one
     latitude: float | None
     longitude: float | None
     is_demo: bool
@@ -202,6 +207,11 @@ class SearchFilters(BaseModel):
     spice_max: SpiceMax | None = None
 
 
+class ListFilters(SearchFilters):
+    """For the list on the web page. An order that can be said in five words: well rated and quick first."""
+    sort: Literal["best_match"] | None = None  # None: the order of the MCP tool, which counts the choice of dishes first
+
+
 class MenuFilters(BaseModel):
     spice_min: SpiceMin | None = None
     spice_max: SpiceMax | None = None
@@ -230,6 +240,7 @@ class MenuResponse(BaseModel):
 class SearchResult(RestaurantOut):
     matching_dishes: int  # dishes that fit the filters AND are safe for this user
     price_from: int  # cheapest matching dish
+    typical_price: int  # the middle one of the matching dishes: half of them cost less, half cost more
     eta_minutes: int  # quickest matching dish + travel
     choice: int  # how many different dishes this user can have here. Sizes and options of one dish count once.
     dishes: list[MenuDish]  # all matching ones for a dish name or one restaurant, otherwise the best three names by
@@ -238,7 +249,7 @@ class SearchResult(RestaurantOut):
 
 class SearchResponse(BaseModel):
     usual_budget: int = Field(default=0, description="What this user normally spends on one whole order, in rupees. "
-                              "Stay within it, or ask before you go above it.")
+                              "Stay within it, or ask before you go above it. 0: they never named one.")
     restaurants: list[SearchResult]
     note: str | None = None  # says why the list is empty
     refused_dish: MenuDish | None = None  # the list is empty because this dish is not safe for the user
@@ -345,6 +356,23 @@ class OrderOut(BaseModel):
     eta_minutes: int  # promised when the order was placed
     minutes_left: int  # until delivery; 0 once delivered or cancelled
     can_cancel: bool
+
+
+class OrderList(BaseModel):
+    orders: list[OrderOut]  # the newest first
+
+
+class OrderAgainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    replace_cart: bool = False
+
+
+class OrderAgainResponse(BaseModel):
+    added: bool  # False: nothing has changed, because the cart is not empty. message says what to do.
+    message: str
+    changes: list[str]  # what is different from the old order: new prices, and dishes that cannot be added, with the reason
+    cart: CartResponse
 
 
 class PlaceOrderResponse(BaseModel):

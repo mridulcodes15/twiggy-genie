@@ -31,6 +31,7 @@ For a chat without a language model but with everything else real, use the pract
 | Something spicy under ₹400 | Tool steps, the cart, the preview |
 | `swap it for something less spicy` | A swap at the same restaurant |
 | `yes` | The order and its tracking |
+| `same as last time`, or **Your orders** | An old order in the cart, at today's prices |
 | `butter chicken` (with Veg, Jain or Eggetarian) | Why there is none, and the button to change the food choice |
 | Lemon rice, please (with the peanut allergy) | A refusal with the reason |
 | `I'm allergic to milk` | The profile gets stricter at once. An order on its way with dairy gets a warning |
@@ -46,9 +47,12 @@ For a chat without a language model but with everything else real, use the pract
 | `src/lib/mock/` | The pretend server for mock mode |
 | `src/lib/types.ts` | Data shapes, following `app/schemas.py` and `docs/chat-events.md` |
 | `src/lib/labels.ts` | Words for allergens, diets and statuses |
+| `src/lib/memory.ts` | Keeps the chat over a reload |
+| `src/lib/places.ts` | The four ways to sort the restaurants |
+| `src/lib/orders.ts` | Which orders to follow |
 | `src/lib/voice.ts` | Listening and reading aloud, with the speech engine of the browser |
 | `src/lib/useVoice.ts` | The same for React components, and the memory for mute |
-| `tests/` | Tests of `voice.ts`, and the pretend speech engine |
+| `tests/` | Tests of the files in `src/lib/`, and the pretend speech engine |
 | `src/lib/location.ts` | Asking the browser for a location |
 | `src/components/FoodPicker.tsx`, `PlacePicker.tsx` | The two questions. The demo, the sign-up and the app use the same ones |
 | `src/app/page.tsx` | Puts the screens together |

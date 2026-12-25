@@ -67,11 +67,37 @@ def test_bad_filters_are_rejected(client, login):
     assert client.get(URL, headers=login(), params={"min_rating": 9}).status_code == 422
 
 
+@pytest.mark.parametrize("typed, meant", [("chiken biriyani", "chicken biryani"), ("panner buter masla", "paneer butter masala"),
+                                          ("vegetable kichdi", None)])
+def test_a_spelling_mistake_is_no_reason_to_say_we_have_none(client, login, typed, meant):
+    """"I found no chicken biriyani in Hyderabad" was not true: the menus only spell it "biryani"."""
+    me = login(city="Mumbai" if "chiken" in typed else "Delhi")
+    ids = lambda dish: [d["id"] for r in client.get(f"/api/restaurants?dish={dish}", headers=me).json()["restaurants"] for d in r["dishes"]]
+    assert ids(typed) == (ids(meant) if meant else [])
+    assert ids(typed) or not meant
+
+
+@pytest.mark.parametrize("dish", ["sushi", "pizza", "thai", "salmon", "burger", "falafel"])
+def test_food_that_we_do_not_have_does_not_become_something_else(client, login, dish):
+    assert client.get(f"/api/restaurants?dish={dish}", headers=login()).json()["restaurants"] == []
+
+
+def test_a_corrected_search_is_as_strict_as_any_other(client, login):
+    found = client.get("/api/restaurants?dish=chiken biriyani", headers=login("eggetarian", city="Hyderabad")).json()
+    assert found["restaurants"] == [] and "non-veg" in found["refused_dish"]["reason"]
+
+
+def test_somebody_without_food_rules_does_not_read_about_them(client, login):
+    note = lambda headers: client.get("/api/restaurants?dish=unicorn", headers=headers).json()["note"]
+    assert note(login()) == "I found nothing that fits your wishes."
+    assert note(login(allergens=["soy"])) == note(login("veg")) == "I found nothing that fits both your wishes and your food rules."
+
+
 def test_menu_marks_unsafe_dishes_with_a_reason(client, login):
     dishes = {d["id"]: d for d in menu(client, login("veg", ["tree_nut"]), "R001")["dishes"]}
     assert len(dishes) == 25
     assert dishes["D0001"]["allowed"] and dishes["D0001"]["reason"] is None
-    assert not dishes["D0002"]["allowed"] and "nonveg" in dishes["D0002"]["reason"]  # Chettinad Chicken
+    assert not dishes["D0002"]["allowed"] and "non-veg" in dishes["D0002"]["reason"]  # Chettinad Chicken
     assert not dishes["D0003"]["allowed"] and "tree nut" in dishes["D0003"]["reason"]  # Rava Upma
 
 
@@ -181,6 +207,7 @@ def test_no_dish_id_is_ever_listed_twice(client, login):
 
 def test_a_quick_dish_beats_a_slightly_better_slow_one():
     assert worth(4.6, 40) > worth(4.9, 93)
+    assert worth(4.5, 45) > worth(5.0, 60) and worth(4.4, 46) > worth(4.9, 64)  # half a star is not worth 15 more minutes
     assert worth(4.9, 40) > worth(4.0, 20)  # but a clearly better dish is worth twenty minutes
 
 
@@ -292,3 +319,20 @@ def test_a_closed_restaurant_is_called_closed(client, login):
         closed = db.scalars(select(Restaurant).where(Restaurant.is_open.is_(False))).first()
     answer = client.get("/api/restaurants", headers=login(city=closed.city), params={"restaurant": closed.name}).json()
     assert answer["restaurants"] == [] and answer["note"] == f"{closed.name} is closed."
+
+
+def test_the_list_on_the_page_is_well_rated_and_quick_first(client, login):
+    me = login()
+    found = client.get("/api/restaurants?sort=best_match", headers=me).json()["restaurants"]
+    order = [worth(place["rating"], place["eta_minutes"]) for place in found]
+    assert order == sorted(order, reverse=True) and len(found) > 10
+    assert {place["id"] for place in found} == {place["id"] for place in client.get("/api/restaurants", headers=me).json()["restaurants"]}
+    assert client.get("/api/restaurants?sort=random", headers=me).status_code == 422
+
+
+def test_the_typical_price_is_the_middle_one_of_what_this_user_can_have(client, login):
+    me = login("jain")
+    for place in client.get("/api/restaurants", headers=me).json()["restaurants"]:
+        prices = sorted(d["price"] for d in client.get(f"/api/restaurants/{place['id']}/menu", headers=me).json()["dishes"] if d["allowed"])
+        assert prices[0] <= place["typical_price"] <= prices[-1]
+        assert sum(price <= place["typical_price"] for price in prices) * 2 >= len(prices)

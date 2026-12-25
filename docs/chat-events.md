@@ -7,6 +7,9 @@
 | `message` | What the user wrote, 1 to 1000 letters |
 | `conversation_id` | Make one with `crypto.randomUUID()` when a chat starts, and keep sending it. A new id is a new chat |
 | `confidence` | Only for a spoken message: how sure the browser is about the words, from 0 to 1. Send 0 if it does not say. A "yes" below 0.6 orders and cancels nothing: Genie asks again. Leave it out for typed messages |
+| `after_reload` | `true` for the first message after the page was loaded again. A "yes" then orders nothing: Genie shows the preview once more. Leave it out otherwise |
+
+`DELETE /api/chat/{conversation_id}` forgets a conversation, with its open preview. The page calls it at sign-out.
 
 ## If the message is refused
 
@@ -58,6 +61,14 @@ type ChatEvent =
   // The wish is outside the food choice, or a message tried to loosen the food rules. Show a button that opens the
   // food choice. Only the user's own tap may change it: PATCH /api/me.
   | { event: "food_choice"; data: {} }
+
+  // Old orders to choose from, or as the answer to "what did I have last week?". The button of each one sends
+  // the message "Order 7 again".
+  | { event: "past_orders"; data: { orders: Order[] } }
+
+  // The cart is not empty, and an old order would replace it. Two buttons, which send the messages
+  // "Replace my cart with order 7" and "Keep my cart". Never "yes": it could answer something newer.
+  | { event: "replace_cart"; data: { order_id: number } }
 
   // Show the order card with a yes button. The button sends the message "yes".
   | { event: "preview"; data: Preview }
@@ -112,8 +123,10 @@ type Order = {
 - **A preview is open for one message only.** Any message closes it: a plain yes orders, everything else does not. Grey out
   the yes button of older cards.
 - A plain yes is `yes`, `yep`, `yeah`, `haan`, `go ahead`, `place it` or `place the order`, with `please` if you like.
+- Nearly a yes, such as `ok`, `haan ji`, `yess` or 👍, orders nothing. Genie says so and shows a fresh preview, without a model and for free.
 - If the wanted dish exists but is not allowed, `details.output.refused_dish` of `search_restaurants` holds it, with its `reason`.
 - A yes or no to an open question, and a no to a preview, are answered without a model too, and are free.
+- "My usual", "same as last time" and "what I had on Friday" need no model either, and are free.
 - "Check my order" shows a fresh preview without a model. It does not count as a demo message.
 - When the user taps Add or + on the web page, call the REST routes under `/api/cart`. Genie sees the new cart with the
   next message, and an open preview then needs a new yes.

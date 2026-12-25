@@ -12,7 +12,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order",
-         "track_order", "cancel_order", "update_cart", "add_restriction"}
+         "track_order", "cancel_order", "update_cart", "add_restriction", "list_orders", "order_again"}
 
 
 @pytest.fixture(scope="module")
@@ -155,14 +155,14 @@ def test_the_whole_flow(server, new_token):
         order_id = placed["order"]["id"]
         assert (await ok(client, "track_order", order_id=order_id))["status"] == "PLACED"
         assert (await ok(client, "cancel_order", order_id=order_id))["status"] == "CANCELLED"
-        assert "CANCELLED" in await refused(client, "cancel_order", order_id=order_id)
+        assert "already cancelled" in await refused(client, "cancel_order", order_id=order_id)
         assert "already used" in await refused(client, "place_order", confirmation_id=preview["confirmation_id"])
     with_client(server, new_token("veg"), action)
 
 
 def test_refusals_reach_the_assistant_with_the_reason(server, new_token):
     async def action(client):
-        assert "nonveg" in await refused(client, "add_to_cart", dish_id="D0002")
+        assert "non-veg" in await refused(client, "add_to_cart", dish_id="D0002")
         assert "nuts" in await refused(client, "add_to_cart", dish_id="D0003")
         assert "No dish" in await refused(client, "add_to_cart", dish_id="Rava Upma")
         assert "quantity" in await refused(client, "add_to_cart", dish_id="D0001", quantity=0)
@@ -189,7 +189,7 @@ def test_an_assistant_learns_the_usual_budget_before_it_chooses(server, new_toke
 def test_above_2000_needs_a_second_id(server, new_token):
     async def action(client):
         await ok(client, "add_to_cart", dish_id="D0001", quantity=6)
-        assert "2058" in await refused(client, "preview_order", max_total=2000)
+        assert "2,058" in await refused(client, "preview_order", max_total=2000)
         first = (await ok(client, "preview_order"))["confirmation_id"]
         asked = await ok(client, "place_order", confirmation_id=first)
         assert asked["placed"] is False and asked["order"] is None

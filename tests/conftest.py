@@ -80,9 +80,10 @@ def client(database):
 
 @pytest.fixture(autouse=True)
 def fresh_token_limit():
-    """Every test makes users with test tokens, all from one address. Together they must never reach the limit."""
-    from app.main import eval_tokens_per_ip
+    """Every test makes users, all from one address. Together they must never reach the limits."""
+    from app.main import email_checks_per_ip, eval_tokens_per_ip
     eval_tokens_per_ip.reset()
+    email_checks_per_ip.reset()
 
 
 @pytest.fixture

@@ -8,7 +8,10 @@ export interface Api {
   resume(): Promise<User | null>;
   startDemo(answers: Answers): Promise<User>;
   login(email: string, password: string): Promise<User>;
+  /** Is there no account with this email yet? If there is one, it fails with status 409. */
+  checkEmail(email: string): Promise<void>;
   signUp(email: string, password: string, answers: Answers): Promise<User>;
+  /** Also makes the server forget this conversation. */
   signOut(): void;
 
   /** Only for taps by the user. It can also loosen the food rules. */
@@ -16,6 +19,7 @@ export interface Api {
   shareLocation(location: Location): Promise<User>;
   removeLocation(): Promise<User>;
 
+  /** The best match first: well rated and quick. */
   openPlaces(): Promise<SearchResponse>;
   /** Things to tap in the empty chat. Each finds something for this user. */
   suggestions(): Promise<Suggestion[]>;
@@ -26,14 +30,19 @@ export interface Api {
   setQuantity(dishId: string, quantity: number): Promise<Cart>;
   removeDish(dishId: string): Promise<Cart>;
 
+  /** The latest ones, the newest first. */
+  orders(): Promise<Order[]>;
   order(id: number): Promise<Order>;
   cancelOrder(id: number): Promise<Order>;
 
   /**
    * Sends a message. `onEvent` is called for each event, one after another.
+   * `afterReload`: the first message since the page was loaded again. A yes to the old preview then orders nothing.
    * `confidence` is only for a spoken message: how sure the browser is about the words, from 0 to 1.
    */
-  chat(message: string, conversationId: string, onEvent: (event: ChatEvent) => Promise<void>, confidence?: number): Promise<void>;
+  chat(
+    message: string, conversationId: string, onEvent: (event: ChatEvent) => Promise<void>, afterReload: boolean, confidence?: number,
+  ): Promise<void>;
 }
 
 export const api: Api = process.env.NEXT_PUBLIC_MOCK === "1" ? mockApi : serverApi;

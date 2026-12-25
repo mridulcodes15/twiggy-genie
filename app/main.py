@@ -10,14 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import cart, catalogue, chat, demo, location, orders, profile, restrictions, suggestions
+from . import cart, catalogue, chat, demo, location, orders, past_orders, profile, restrictions, suggestions
 from .auth import create_token, current_user, hash_password, password_matches
 from .db import get_db
 from .eta import find_city
 from .limits import RateLimit, client_ip
 from .mcp_server import mcp, mcp_app
 from .models import Dish, User
-from .schemas import Credentials, Profile, ProfileResponse, SignupRequest, TokenResponse
+from .schemas import Credentials, NewEmail, Profile, ProfileResponse, SignupRequest, TokenResponse
 from .settings import ALLOWED_ORIGINS, ON_A_HOST
 
 
@@ -32,6 +32,7 @@ app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
 app.include_router(catalogue.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+app.include_router(past_orders.router)
 app.include_router(demo.router)
 app.include_router(location.router)
 app.include_router(profile.router)
@@ -78,7 +79,26 @@ def health_db(db: Session = Depends(get_db)):
     return {"status": "ok"}
 
 
-@app.post("/api/signup", response_model=TokenResponse, status_code=201)
+# Both answers below tell whether an email has an account, so together they count for one limit. Otherwise somebody could
+# find out with a long list of emails. A sign-up in the web page needs two calls, so this is 20 new users per hour.
+email_checks_per_ip = RateLimit(calls=40, seconds=60 * 60)
+EMAIL_TAKEN = "That email is already registered"
+
+
+def limit_email_checks(request: Request) -> None:
+    if not email_checks_per_ip.allow(client_ip(request)):
+        raise HTTPException(429, "That's a lot of sign-ups from one place. Please try again in an hour, or try the demo.",
+                            headers={"Retry-After": "3600"})
+
+
+@app.post("/api/signup/check", dependencies=[Depends(limit_email_checks)], status_code=204)
+def check_email(body: NewEmail, db: Session = Depends(get_db)):
+    """Is this email still free? For the first step of the sign-up, so that nobody answers two questions for nothing."""
+    if db.scalar(select(User.id).where(User.email == body.email.lower())):
+        raise HTTPException(409, EMAIL_TAKEN)
+
+
+@app.post("/api/signup", response_model=TokenResponse, dependencies=[Depends(limit_email_checks)], status_code=201)
 def signup(body: SignupRequest, db: Session = Depends(get_db)):
     user = User(
         email=body.email.lower(),
@@ -90,7 +110,7 @@ def signup(body: SignupRequest, db: Session = Depends(get_db)):
         db.commit()  # the unique constraint on email catches duplicates, even concurrent ones
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "That email is already registered")
+        raise HTTPException(409, EMAIL_TAKEN)
     return TokenResponse(token=create_token(db, user))
 
 

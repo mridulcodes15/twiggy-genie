@@ -60,6 +60,21 @@ export function SwitchKitchen({ item, genie }: { item: ChatItem & { kind: "switc
   );
 }
 
+/** "Order again" with something in the cart. Nothing goes out of it before the user decides. */
+export function ReplaceCart({ item, genie }: { item: ChatItem & { kind: "replace" }; genie: Genie }) {
+  if (genie.cart.items.length === 0) return null; // nothing is lost any more, so there is nothing to decide
+  return (
+    <div className={styles.buttons}>
+      <button className="button primary" onClick={() => genie.answerReplace(item, true)} disabled={genie.busy}>
+        Replace my cart
+      </button>
+      <button className="button quiet" onClick={() => genie.answerReplace(item, false)} disabled={genie.busy}>
+        Keep my cart
+      </button>
+    </div>
+  );
+}
+
 export function Problem({ item, genie }: { item: ChatItem & { kind: "error" }; genie: Genie }) {
   const { message, retryText, confidence } = item;
   return (

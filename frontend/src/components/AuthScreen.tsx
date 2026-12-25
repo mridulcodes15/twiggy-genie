@@ -46,7 +46,7 @@ export function AuthScreen({ first, onEnter }: Props) {
       if (!(problem instanceof ApiError)) throw problem;
       setEntering(false);
       if (problem.status !== 409) return problem.message;
-      setScreen("signup"); // the email is taken, and that field is two screens back
+      setScreen("signup"); // somebody took the email in the last minute, and that field is two screens back
       setError({ field: "email", text: problem.message });
       return null;
     }
@@ -62,8 +62,17 @@ export function AuthScreen({ first, onEnter }: Props) {
       const problem = await enter(api.login(email, password));
       return problem ? setError({ text: problem }) : undefined;
     }
-    setDemo(false);
-    setScreen("food");
+    setEntering(true);
+    try {
+      await api.checkEmail(email); // now, and not after two more questions
+      setDemo(false);
+      setScreen("food");
+    } catch (problem) {
+      if (!(problem instanceof ApiError)) throw problem;
+      setError({ field: problem.status === 409 ? "email" : undefined, text: problem.message });
+    } finally {
+      setEntering(false);
+    }
   }
 
   /** The second answer opens the app. The server checks both. */

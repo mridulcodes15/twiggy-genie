@@ -40,16 +40,20 @@ def make_practice_model(database_url: str) -> "PracticeModel":
 # ---------- What the pretend model understands ----------
 
 UNCLEAR = "Happy to! What are you in the mood for: a dish, or something like spicy or sweet?"
-NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "ten": 10}
-SMALL_WORDS = set("a an the some something please i want would like to get me us order add show for with under at in of and "
-                  "office home my good best veg food eat dinner lunch hungry nice can you have need".split())
+NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+SMALL_WORDS = set("a an the some something please i want would like to get me us order add also show for with under at in of and "
+                  "office home my good best veg food eat dinner lunch hungry nice can you have need "
+                  "fast quick quickly cheap budget within is fine no not wait actually instead swap change it one more people person repeat last too tonight today now plz pls "
+                  "hi hello hey thanks bhook lagi hai kuch khana khilao chahiye kar do bhai yaar mujhe dedo".split())
+HINDI = {"teekha": "spicy", "meetha": "sweet", "chiken": "chicken", "panner": "paneer", "buter": "butter", "biriyani": "biryani"}
 DISH = re.compile(r"\b(D\d{4}) ([^₹;]+?) ₹")  # in the tool results: see agent_tools.py
 
 
-def _quantity(text: str) -> int:
+def _quantity(text: str) -> int | None:
+    """None if the message names no number, for example in "swap it for something mild"."""
     found = re.search(r"\b(?:for|make it|times) (\d+|\w+)", text)
     word = found.group(1) if found else ""
-    return min(int(word), 50) if word.isdigit() else NUMBERS.get(word, 1)
+    return min(int(word), 50) if word.isdigit() else NUMBERS.get(word)
 
 
 def _filters(text: str) -> dict:
@@ -57,6 +61,10 @@ def _filters(text: str) -> dict:
     filters = {}
     if limit := re.search(r"under\s*(?:₹|rs\.?)?\s*(\d+)", text):
         filters["max_price"] = int(limit.group(1))
+    if "fast" in text or "quick" in text:
+        filters["max_eta_minutes"] = 30
+    if "cheap" in text:
+        filters["max_price"] = 200
     if "less spicy" in text or "mild" in text:
         filters["spice_max"] = 1 if "mild" in text else 2
     elif "medium spicy" in text:
@@ -66,7 +74,7 @@ def _filters(text: str) -> dict:
     elif "sweet" in text or "dessert" in text:
         filters["cuisine"] = "Desserts"
     else:
-        words = re.findall(r"[a-z]+", re.sub(r"\bfor \w+.*|under.*", "", text))
+        words = re.findall(r"[a-z]+", re.sub(r"\bfor \w+|\bunder\D*\d+", "", text))
         if dish := " ".join(word for word in words if word not in SMALL_WORDS):
             filters["dish"] = dish
     return filters
@@ -95,16 +103,18 @@ class PracticeModel:
         """The next step: some words for the user, or a tool with its arguments."""
         facts = messages[0]["content"]
         start = max(i for i, message in enumerate(messages) if message["role"] == "user")
-        text = messages[start]["content"].lower()
+        text = " ".join(HINDI.get(word, word) for word in messages[start]["content"].lower().split())
         results = [message["content"] for message in messages[start:] if message["role"] == "tool"]
-        cart = re.findall(r"(\d+) x (D\d{4})", facts)
+        cart = {dish: int(quantity) for quantity, dish in re.findall(r"(\d+) x (D\d{4})", facts)}
 
         if re.search(r"\btrack|where is|where's|\bcancel", text):
             order = re.search(r"Latest order id: (\d+)", facts)
             if not order:
                 return "There's no order on the way yet. Shall we fix that?"
             if results:
-                return "Here you go." if not results[-1].startswith("REFUSED") else results[-1].removeprefix("REFUSED: ")
+                if results[-1].startswith("REFUSED"):
+                    return results[-1].removeprefix("REFUSED: ") + "."
+                return "It's cancelled. Nothing will be delivered." if "cancel" in text else "Here is where it stands."
             return ("cancel_order" if "cancel" in text else "track_order"), {"order_id": int(order.group(1))}
 
         if "make it" in text or "swap" in text:
@@ -113,7 +123,9 @@ class PracticeModel:
             if "make it" in text:
                 if results:  # we get here only if the shop refused, for example because of the price limit
                     return results[-1].removeprefix("REFUSED: ")
-                return "set_cart", {"dishes": [{"dish_id": dish, "quantity": _quantity(text)} for _, dish in cart]}
+                if not (quantity := _quantity(text)):
+                    return "How many would you like?"
+                return "set_cart", {"dishes": [{"dish_id": dish, "quantity": quantity} for dish in cart]}
 
         if re.fullmatch(r"\W*(yes|no|ok|okay|sure|please|thanks|\W)+", text):  # agent.py answers these where it can
             return "Tell me a dish or a taste, and I'll look for it."
@@ -131,7 +143,10 @@ class PracticeModel:
             return results[-1].removeprefix("REFUSED: ")
         if not found:  # the reason is the first line, for example an allergen
             return results[-1].split("\n")[0] + " Would you like something else?"
-        in_cart = {dish for _, dish in cart}
-        dish_id = next((dish for dish, _ in found if dish not in in_cart), found[0][0])
-        return "set_cart", {"dishes": [{"dish_id": dish_id, "quantity": _quantity(text)}],
-                            "max_total": filters.get("max_price") if _quantity(text) == 1 else None}
+        swaps = re.search(r"\b(swap|instead|change|less)\b", text)
+        adds = re.search(r"\b(add|also)\b", text)
+        dish_id = next((dish for dish, _ in found if dish not in cart), found[0][0]) if swaps else found[0][0]
+        quantity = _quantity(text) or (max(cart.values()) if swaps and cart else 1)  # a swap keeps the number of portions
+        kept = {dish: number for dish, number in cart.items() if adds and dish != dish_id}
+        return "set_cart", {"dishes": [{"dish_id": dish, "quantity": number} for dish, number in {**kept, dish_id: quantity}.items()],
+                            "max_total": filters.get("max_price") if quantity == 1 and not kept else None}

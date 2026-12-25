@@ -15,6 +15,11 @@
   overflow-wrap: anywhere;
 }
 
+.orders {
+  width: 100%;
+  margin-bottom: 26px;
+}
+
 .budget label {
   font: 700 21px/1.2 var(--display);
 }

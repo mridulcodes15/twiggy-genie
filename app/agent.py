@@ -9,12 +9,13 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import llm
-from .agent_tools import (DOING, MAX_DISHES, MODEL_TOOLS, Shop, ToolResult, details, for_model, ranked, read_arguments, summary,
-                          with_options)
+from . import clock, llm, which_order
+from .agent_tools import (DOING, MAX_DISHES, MODEL_TOOLS, Shop, ToolResult, details, for_model, for_people, ranked, read_arguments,
+                          summary, with_options)
 from .catalogue import SPICE_WORDS, base_name, word_set
 from .food_choice import GOES, loosens_allergy, outside_choice, refused_by_choice
 from .models import User
+from .money import rupees
 from .rules import already_covered, stated_allergens
 
 MAX_STEPS = 8  # tool calls by the model in one turn
@@ -25,6 +26,10 @@ MODEL_SECONDS = 100  # for all model answers and tools of one turn
 # The WHOLE message must match, so "yes but make it two" does not.
 PLAIN_YES = re.compile(r"(yes|yep|yeah|haan|go ahead|place (it|the order))[,\s]*(please)?[.!\s]*", re.IGNORECASE)
 
+# Sounds like a yes to the preview, but is not plain enough to spend money on. It orders nothing: Genie says so and asks again.
+NEARLY_YES = re.compile(r"(?:\s|[,.!👍🙏]|\b(?:yes+|yea+h*|ya+|yup|y|ok+|okay|okey|k|sure|fine|done|confirm(?:ed)?|perfect|great|good|haa+n?|"
+                        r"ha|ji|theek|thik|hai|chalega|order|place|book|kar|karo|do|de|it|this|now|please|pls|thanks)\b)+", re.IGNORECASE)
+
 # For spoken messages the browser says how sure it is about the words, from 0 to 1. A yes below this orders and cancels nothing.
 CLEARLY_HEARD = 0.6
 
@@ -33,10 +38,15 @@ CHECK_ORDER = re.compile(r"check my (order|cart)[.!?\s]*", re.IGNORECASE)
 
 # Answers to a question that is not about a preview. Nothing is ordered by them, so more words are fine than in PLAIN_YES.
 AGREES = re.compile(r"(yes|yep|yeah|haan|ok|okay|sure|y)[,\s]*(please|thanks|sure)?[.!\s]*", re.IGNORECASE)
-DECLINES = re.compile(r"(no|nope|nah|nahi|not (now|yet))[,\s]*(please|thanks|thank you)?[.!\s]*", re.IGNORECASE)
+DECLINES = re.compile(r"(no|nope|nah|nahi|nahin|nahi chahiye|rehne do|not (now|yet))[,\s]*(please|thanks|thank you)?[.!\s]*", re.IGNORECASE)
 # "Would you like something else?", "What would you like to eat?". A yes to these says nothing about what.
 OPEN_QUESTION = re.compile(r"(\b(something|anything) (else|different)( instead)?|\bwhat (would|do|are) you\b[^.?!]*)\?\s*$",
                            re.IGNORECASE)
+
+# What the buttons of the web page send. They name the order, so an old button can never mean something else.
+ORDER_AGAIN = re.compile(r"order (?:number )?(\d{1,9}) again[.!\s]*", re.IGNORECASE)
+REPLACE_CART = re.compile(r"replace my cart with order (\d{1,9})[.!\s]*", re.IGNORECASE)
+KEEP_CART = re.compile(r"(?:no,? )?keep my cart[.!\s]*", re.IGNORECASE)
 
 # Only the user cancels an order: with this word, or with a yes to Genie's question about it.
 CANCEL = re.compile(r"\bcancel", re.IGNORECASE)
@@ -74,6 +84,7 @@ If nothing was found, also not with a shorter dish name, just say so: the app ex
 
 - "under 300": max_price in search and max_total in set_cart, also in later turns. No limit named: none.
 - Spice is 0 to 5. Spicy: spice_min 4. Medium spicy: spice_min 2, spice_max 3. Mild: spice_max 1. Less spicy: spice_max one below the dish in the cart.
+- "Fast" or "quick": max_eta_minutes 30. "Cheap": max_price 200. These are enough to act.
 - "For two": quantity 2. A swap: set_cart with the new dish and without the old one.
 - Pass only filters that the user asked for. Diet and allergens of the profile are always checked for you.
 - The user states an allergy, a food they must never get ("no peanuts") or a stricter diet that is not under "Now":
@@ -109,6 +120,7 @@ class Conversation:
     history: list[dict] = field(default_factory=list)  # messages, in the format of llm.py
     preview: dict | None = None  # the open preview, with its confirmation id. The model never sees the id.
     order_id: int | None = None  # the latest order
+    reloaded: bool = False  # the page was opened again since the last message: a yes to the old preview does not count
 
 
 def is_plain_yes(text: str) -> bool:
@@ -124,12 +136,29 @@ def simple_answer(text: str, conversation: Conversation) -> str | None:
     if CHECK_ORDER.fullmatch(text):
         return "check"
     if conversation.preview:
-        return "order" if is_plain_yes(text) else "decline" if DECLINES.fullmatch(text) else None
+        if is_plain_yes(text):
+            return "reloaded" if conversation.reloaded else "order"
+        if DECLINES.fullmatch(text):
+            return "decline"
+        if NEARLY_YES.fullmatch(text):
+            return "nearly"
+    if ORDER_AGAIN.fullmatch(text) or REPLACE_CART.fullmatch(text):
+        return "this order again"
+    if which_order.asks_for_list(text):
+        return "past orders"
+    if not stated_allergens(text) and (which_order.means_old_order(text) or which_order.choose(text, last.get("past") or [])):
+        return "old order"
+    if conversation.preview:
+        return None
+    if KEEP_CART.fullmatch(text) or last.get("replace") and DECLINES.fullmatch(text):
+        return "keep cart"
     if last.get("cancel") and DECLINES.fullmatch(text):
         return "keep"
     if AGREES.fullmatch(text):
         if last.get("cancel"):
             return "cancel"
+        if last.get("replace"):
+            return "replace cart"
         if last.get("options"):
             return "which"
         if asked_openly:
@@ -142,7 +171,7 @@ def describe(preview: dict) -> str:
     """The order in words, written by us and not by the model, so it is always exactly what would be ordered."""
     cart = preview["cart"]
     dishes = ", ".join(f"{item['quantity']} x {with_option(item)}" for item in cart["items"])
-    text = f"{dishes} from {cart['restaurant']['name']}: ₹{cart['total']}, in about {cart['eta_minutes']} minutes."
+    text = f"{dishes} from {cart['restaurant']['name']}: {rupees(cart['total'])}, in about {cart['eta_minutes']} minutes."
     return f"{text} {preview['budget_warning']}" if preview["budget_warning"] else text
 
 
@@ -180,7 +209,7 @@ def describe_wishes(wishes: dict) -> str:
     cuisine = {"desserts": "dessert"}.get(str(wishes.get("cuisine", "")).lower(), f"{wishes.get('cuisine', '')} dish".strip())
     return " ".join([
         wishes.get("dish") or cuisine,
-        *([f"for up to ₹{wishes['max_price']}"] if "max_price" in wishes else []),
+        *([f"for up to {rupees(wishes['max_price'])}"] if "max_price" in wishes else []),
         *([f"within {wishes['max_eta_minutes']} minutes"] if "max_eta_minutes" in wishes else []),
         *(["with that spice level"] if {"spice_min", "spice_max"} & wishes.keys() else []),
         *([f"at a place with {wishes['min_rating']} stars"] if "min_rating" in wishes else [])])
@@ -303,12 +332,29 @@ class Turn:
             self.say(ALREADY_ORDERED, ordered=True)
         elif action == "check":
             await self.check_order()
+        elif action == "nearly":
+            self.say('Nothing is ordered yet. I order only after a plain "yes", so that nothing happens by mistake.')
+            await self.check_order(preview["max_total"])
+        elif action == "reloaded":
+            self.say("The page was opened again since that preview, so I haven't ordered anything. Please look once more.")
+            await self.check_order(preview["max_total"])
+        elif action == "this order again":
+            replace = REPLACE_CART.fullmatch(text.strip())
+            await self.order_again(int((replace or ORDER_AGAIN.fullmatch(text.strip()))[1]), replace_cart=bool(replace))
+        elif action == "past orders":
+            await self.show_past_orders(text)
+        elif action == "old order":
+            await self.find_old_order(text)
+        elif action == "replace cart":
+            await self.order_again(last["replace"], replace_cart=True)
+        elif action == "keep cart":
+            self.say("All right, your cart stays as it is.")
         elif action == "offer":
             await self.offer("Sure!")
         elif action == "decline":
             await self.offer("No problem, nothing is ordered. Your cart stays as it is until you change it.")
         elif action == "which":
-            self.say(f"Which one: {one_of(last['options'])}?", options=last["options"])
+            self.say(f"Which one: {one_of(last['options'])}?", options=last["options"], past=last.get("past"))
         elif action == "cancel":
             await self.cancel(last["cancel"])
         elif action == "keep":
@@ -321,6 +367,8 @@ class Turn:
         elif self.user.allergens and loosens_allergy(text):
             self.say(YOUR_TAP)
             self.show_food_button()
+        elif self.asks_for_unknown_budget(text):
+            self.say("You haven't told me your budget yet. What is the most you'd like to spend, in rupees?")
         else:
             try:
                 async with asyncio.timeout(MODEL_SECONDS):
@@ -334,6 +382,11 @@ class Turn:
                 self.conversation.history.append({"role": "assistant", "content": CANNOT_ANSWER})
         if self.failed:
             self.conversation.history[-1]["failed"] = self.failed
+
+    def asks_for_unknown_budget(self, text: str) -> bool:
+        """"Something within my budget", from somebody who never named one. An allergy in the same message goes first."""
+        return bool(not self.user.budget and MY_BUDGET.search(text) and not PRICE_LIMIT.search(text)
+                    and not latest_limit(self.conversation.history, 0) and not stated_allergens(text))
 
     # ---------- Ordering: no model involved ----------
 
@@ -366,7 +419,9 @@ class Turn:
         elif result.refusal == "The shop did not answer":
             self.say(LOST_CONTACT)
         else:  # the cart, a price, the address or the location changed, or the preview is too old
-            reason = re.sub(r" \(D\d+\)|Not allowed: ", "", result.refusal)  # no ids for people
+            reason = for_people(result.refusal).removesuffix(" Preview the order again.")  # that comes next anyway
+            if "confirmation id" in reason:
+                reason = "That preview was too old, so let's look once more."
             self.say(f"I haven't ordered anything. {reason}")
             await self.check_order(preview["max_total"], said_already=result.refusal)
 
@@ -402,15 +457,67 @@ class Turn:
             # Above the usual budget, describe() has its own warning.
             said = latest_limit(self.conversation.history, self.user.budget)
             too_much = said and said != self.user.budget and result.data["cart"]["total"] > said
-            over = f" That's over the ₹{said} you mentioned." if too_much else ""
+            over = f" That's over the {rupees(said)} you mentioned." if too_much else ""
             wait = await self.long_wait(result.data["cart"])
             self.say(f"Here is how it looks now. {describe(self.conversation.preview)}{over}{wait} {ASK_YES}")
         else:
             problems = [result.refusal] if result.refusal else result.data["cart"]["problems"]
             if not all(problem in said_already for problem in problems):  # the refused order can have named them a moment ago
-                self.say(result.refusal or cart_problem(result.data["cart"]))
+                self.say(f"{result.refusal}." if result.refusal else cart_problem(result.data["cart"]))
             elif problems:
                 self.say("What shall we do with your cart?")
+
+    # ---------- Ordering something again: no model involved ----------
+
+    async def find_old_order(self, text: str) -> None:
+        """"My usual" or "what I had on Friday". One question if it is not clear which order is meant."""
+        chosen = which_order.choose(text, self.last.get("past") or [])
+        if chosen:
+            return await self.order_again(chosen["id"])
+        result = await self.use_tool("list_orders", {})
+        if not result.ok:
+            return self.say(f"{result.refusal}. Please try again in a moment.")
+        if not result.data["orders"]:
+            return await self.offer("You haven't ordered anything here yet, so there is nothing to repeat.")
+        found, fits = which_order.find(text, result.data["orders"], clock.now())
+        if not found:
+            return await self.offer("You cancelled all your orders so far, so there is nothing to repeat.")
+        if fits and len(found) == 1:
+            changes = " Tell me what to change, for example \"make it two\"." if which_order.asks_for_changes(text) else ""
+            return await self.order_again(found[0]["id"], f"That's {which_order.in_words(found[0])}.{changes}")
+        start = "Which order do you mean" if fits else "I see no order from that day. Do you mean one of these"
+        names = [which_order.in_words(order) for order in found]
+        # Only what the next answer needs, and nothing about the address.
+        past = [{key: order[key] for key in ("id", "items", "restaurant_name", "placed_at")} for order in found]
+        self.say(f"{start}: {'; or '.join(names)}?", options=names, past=past)
+        self.emit("past_orders", {"orders": found})  # the same ones as cards, with a button each
+
+    async def show_past_orders(self, text: str) -> None:
+        """"What did I have last week?" A model sees only the latest order, so it would guess."""
+        result = await self.use_tool("list_orders", {})
+        if not result.ok:
+            return self.say(f"{result.refusal}. Please try again in a moment.")
+        if not result.data["orders"]:
+            return await self.offer("You haven't ordered anything here yet.")
+        found = which_order.to_show(text, result.data["orders"], clock.now())
+        self.say("Here is what you ordered." if found else "I see no order from then. These are your latest ones.")
+        self.emit("past_orders", {"orders": found or result.data["orders"][:which_order.CHOICES]})
+
+    async def order_again(self, order_id: int, start: str = "", replace_cart: bool = False) -> None:
+        """Fills the cart, and then the usual preview. The shop checks every dish again and says what is different."""
+        result = await self.use_tool("order_again", {"order_id": order_id, "replace_cart": replace_cart})
+        if not result.ok:
+            return await self.offer(f"{start} {result.refusal.removesuffix('.')}.".strip())
+        if not result.data["added"]:
+            cart = result.data["cart"]
+            inside = ", ".join(f"{item['quantity']} x {with_option(item)}" for item in cart["items"])
+            self.say(f"{start} Your cart already has {inside} from {cart['restaurant']['name']}. "
+                     f"Shall I replace that with order {order_id}?".strip(), replace=order_id)
+            return self.emit("replace_cart", {"order_id": order_id})  # two buttons
+        changes = " ".join(result.data["changes"])
+        start = start or f"Order {order_id} is in your cart again."
+        self.say(f"{start} {changes or 'The dishes and the prices are the same as then.'}")
+        await self.check_order()
 
     async def offer(self, start: str) -> None:
         """Up to three good dishes by name, each of another cuisine. For a user who does not know what they want."""
@@ -634,20 +741,22 @@ class Turn:
 
         old_cart = (await self.shop.call("view_cart", {})).data
         before = quantities(old_cart)
-        refusal = await self.change_cart(before, wanted)
+        refusal = await self.change_cart(old_cart, wanted)
         cart = (await self.shop.call("view_cart", {})).data
         old_place, place = old_cart.get("restaurant"), cart.get("restaurant")
         moved = bool(old_place and place and old_place["id"] != place["id"])
         if not refusal and moved and self.stay_at == old_place["id"]:
             refusal = f"{old_place['name']} has dishes that fit. Choose one of those."
         if refusal:  # for example an allergen. Nobody should lose the old cart because the new one was impossible.
-            await self.change_cart(quantities(cart), before)
+            await self.change_cart(cart, before)
             return f"REFUSED: {refusal} The cart is as it was before."
         if not wanted:
             return "The cart is empty now."
 
         new = [line for line in cart["items"] if line["dish_id"] not in before]
-        self.note = describe_choice(new, self.said_now(), is_first=not before)
+        gone = [with_option(line) for line in old_cart["items"] if line["dish_id"] not in wanted]
+        taken_out = f"I took {' and '.join(gone)} out of your cart. " if gone else ""  # never silently
+        self.note = taken_out + describe_choice(new, self.said_now(), is_first=not before)
         if len(new) == 1 and cart["eta_minutes"] <= LONG_WAIT:  # above it, long_wait() names the quicker ones
             self.note += self.other_options(new[0]["dish_id"])
         if new and self.not_spicy_enough:
@@ -664,7 +773,7 @@ class Turn:
         limit = stated_limit(self.said_now(), budget) or by_model or latest_limit(history, budget)
         result = await self.use_tool("preview_order", {"max_total": limit} if limit else {})
         if not result.ok:  # over the limit
-            await self.change_cart(quantities(cart), before)
+            await self.change_cart(cart, before)
             return f"REFUSED: {result.refusal}. The cart is as it was before."
         return for_model("preview_order", result)
 
@@ -711,11 +820,13 @@ class Turn:
         minutes, _, place, dish = min(found, key=lambda entry: entry[:3])
         return place, f"{dish['name']} for ₹{dish['price']}, in about {minutes} minutes."
 
-    async def change_cart(self, now: dict[str, int], wanted: dict[str, int]) -> str | None:
+    async def change_cart(self, cart: dict, wanted: dict[str, int]) -> str | None:
         """Only the differences. Returns the reason if the shop refuses one of them."""
+        now = quantities(cart)
+        names = {item["dish_id"]: item["name"] for item in cart.get("items", [])}
         for dish_id, quantity in now.items():  # first, because a new dish may come from another restaurant
             if wanted.get(dish_id, 0) != quantity:
-                result = await self.use_tool("update_cart", {"dish_id": dish_id, "quantity": wanted.get(dish_id, 0)})
+                result = await self.use_tool("update_cart", {"dish_id": dish_id, "quantity": wanted.get(dish_id, 0)}, names[dish_id])
                 if not result.ok:
                     return result.refusal
         for dish_id, quantity in wanted.items():
@@ -727,13 +838,13 @@ class Turn:
 
     # ---------- Used by both ----------
 
-    async def use_tool(self, name: str, arguments: dict) -> ToolResult:
-        """Runs one MCP tool and tells the browser about it."""
+    async def use_tool(self, name: str, arguments: dict, removed: str = "") -> ToolResult:
+        """Runs one MCP tool and tells the browser about it. removed: see summary()."""
         self.tool_calls += 1
         number = self.tool_calls
         self.emit("tool_start", {"id": number, "tool": name, "summary": DOING[name]})
         result = await self.shop.call(name, arguments)
-        self.emit("tool_end", {"id": number, "tool": name, "ok": result.ok, "summary": summary(name, arguments, result),
+        self.emit("tool_end", {"id": number, "tool": name, "ok": result.ok, "summary": summary(name, arguments, result, removed),
                                "details": details(name, arguments, result)})
         if name in ("add_to_cart", "update_cart"):
             self.conversation.preview = None  # it showed the cart as it was before
@@ -742,6 +853,8 @@ class Turn:
 
         if name in ("add_to_cart", "update_cart", "view_cart"):
             self.emit("cart", result.data)
+        elif name == "order_again" and result.data["added"]:
+            self.emit("cart", result.data["cart"])
         elif name == "preview_order" and result.data["confirmation_id"]:
             self.show_preview(result.data | {"max_total": arguments.get("max_total"), "is_second_question": False})
         elif name in ("track_order", "cancel_order"):
@@ -762,12 +875,14 @@ class Turn:
         self.conversation.preview = preview
         self.emit("preview", {key: value for key, value in preview.items() if key != "confirmation_id"})
 
-    def say(self, text: str, ordered: bool = False, options: list[str] | None = None, cancel: list[int] | None = None) -> None:
+    def say(self, text: str, ordered: bool = False, options: list[str] | None = None, cancel: list[int] | None = None,
+            past: list[dict] | None = None, replace: int | None = None) -> None:
         """A sentence from our code, not from the model. The model sees it later as part of the conversation.
-        options: the dishes it names, to choose from. cancel: the orders that it offers to cancel."""
+        options: the dishes it names, to choose from. cancel: the orders that it offers to cancel.
+        past: the old orders that it asks about. replace: the order that would replace what is in the cart."""
         self.emit("text", {"text": text})
         self.conversation.history.append({"role": "assistant", "content": text, "ordered": ordered, "options": options,
-                                          "cancel": cancel})
+                                          "cancel": cancel, "past": past, "replace": replace})
 
     async def facts(self) -> str:
         """What is true right now. The cart may have changed in the web app since the last message.

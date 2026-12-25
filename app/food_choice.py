@@ -14,7 +14,7 @@ GOES = re.compile(r"\b(?:swap|replace|change|instead of)\s+(.+?)(?=\s+(?:for|wit
 LABELS = {"nonveg": "Non-veg", "veg": "Veg", "jain": "Jain", "eggetarian": "Eggetarian"}  # as on the buttons
 
 _FREE = r"(?![\s-]*(?:free|less|allerg))"  # "egg-free"
-MEAT = re.compile(rf"\b(?:non[- ]?veg(?:etarian)?|chicken|murgh?|mutton|lamb|gosht|keema|beef|pork|bacon|ham|meat|rogan josh|"
+MEAT = re.compile(rf"\b(?:non[- ]?veg(?:etarian)?|chi[ck]+en|murgh?|mutton|lamb|gosht|keema|beef|pork|bacon|ham|meat|rogan josh|"
                   rf"prawns?|shrimps?|crabs?|lobster|seafood|{'|'.join(FISH_NAMES)})\b{_FREE}", re.IGNORECASE)
 EGG = re.compile(rf"\b(?:eggs?|omelettes?)\b{_FREE}", re.IGNORECASE)
 # Before the word: "no chicken", "I don't eat meat, fish or eggs", "soya keema", "anything other than chicken".

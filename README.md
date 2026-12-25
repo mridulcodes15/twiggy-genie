@@ -18,6 +18,7 @@ More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](
 1. **Chat (3 min).** Open the web page and press **Try the demo**. Say what you eat and where you are: every city works with every food choice. Type `something spicy under 400`, then `swap it for something less spicy`, then `yes`.
    Then type `I'm allergic to milk`: from now on nothing with dairy gets into the cart. If the order on its way has dairy, Genie says so and offers to cancel it.
    Both answers stay at the top of the page. One tap changes one of them, and never the other.
+   After an order, type `same as last time`, or tap **Your orders**: the cart is filled at today's prices, and Genie waits for your yes.
    In Chrome, Edge or Safari you can also [say it](#order-by-voice): tap the microphone.
 2. **MCP (3 min).** [Get a token](#get-a-test-token) and [connect MCP Inspector](#connect-mcp-inspector). Try `place_order` with an invented id: it is refused.
 3. **Results (2 min).** [Below](#eval-results).
@@ -34,7 +35,8 @@ After two fixes, the latest try of every request passes: 40 of 40. **That second
 the 10 that had failed, and 5 others as a check. The other 25 results are still from the first run, because the free quota did not allow all 40 again.
 The code in this repository is newer than both runs. Since then, Genie warns when a new allergy makes an order on its way unsafe, understands "within my budget", and no longer swaps
 a dish for the same one in another size. Voice is new too. None of this runs for these 40 requests: they come from new users without a cart or an order, are typed, and none speaks of a new allergy, of "my budget"
-or of a swap. So they were not repeated.
+or of a swap. So they were not repeated. One newer change does go with every request: a line in the instructions to the model about "fast" and "cheap" (174). No sample request uses these
+words, but only a new run can show that nothing else changed. And the choice between two dishes now gives more weight to time (185). It is covered by tests, but not by a new eval run.
 
 **Neither number is a test on unseen requests.** The 40 requests are only 13 different sentences, with different profiles. We knew them while building Genie, the instructions to the
 model use some of the same words as examples ("make it two", "something nice"), and the two fixes were made for exactly these failures. The first run is the more honest number.
@@ -186,7 +188,9 @@ on the database in `TEST_DATABASE_URL`. The voice code has its own tests, with a
 - **Voice depends on the browser.** How sure it says it is differs from browser to browser. Ours is one limit for all (0.6), chosen without real recordings. If a browser never says how
   sure it is, a spoken "yes" always gets a second question; the button and typing work. On iPhones with iOS 27, a [bug in Safari](https://bugs.webkit.org/show_bug.cgi?id=321436) can make
   the second recording deaf, mostly when Genie is muted. Then Genie says that it heard nothing; wait a minute, or type.
-- **A misspelled dish name finds nothing** in the search tool. In the chat it depends on whether the model corrects it.
+- **Small spelling mistakes** in a dish name are corrected, and big ones are not.
+- **"My usual" knows a few wordings,** in English and a little Hindi. A sentence that it does not know goes to the model, which cannot see old orders. **Your orders** always works, and shows the latest 30.
+- **The chat is kept for one tab.** It comes back after a reload, but not in a second tab, on another device or after signing out. Orders and the cart are on the server and always come back.
 - **The limits per IP address** are counted in memory, and each copy of the server counts for itself.
 - **No change of tables.** The seed command creates tables but never changes one. There is no migration tool yet.
 
@@ -201,6 +205,7 @@ on the database in `TEST_DATABASE_URL`. The voice code has its own tests, with a
 - **Your browser may send your voice to its own speech service.** Chrome, for example, normally uses an online service of Google. That is between you and the browser: our page and our
   server never get the sound, only the words and a number that says how sure the browser is. We don't save that number. Firefox listens on the device. To read an answer aloud, we choose a
   voice on your device if there is one in the right English. An online voice would send the text of the answer to the company that made it. Without a tap on the microphone, none of this happens.
+- **The chat stays in your browser tab** until you close it or sign out, so that a reload does not lose it. Signing out also deletes it on our server. If you only close the tab, our copy stays.
 - **Location is optional.** The browser asks only after a tap on **Use my location**. The page rounds it to about 100 metres before sending it, and the server saves only that, to
   pick the city and estimate the delivery time. We send it to nobody else. **Remove my location** deletes it at once.
 - **What we keep.** Profile, orders and conversations are in a Neon database in Singapore. Passwords and tokens are saved only as hashes. Demo users are deleted with all their data

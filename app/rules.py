@@ -92,9 +92,10 @@ def diet_problem(dish: Dish, diet: str) -> str | None:
     if diet == "nonveg":
         return None
     if diet == "eggetarian":
-        return None if dish.veg_type in ("veg", "egg") else "it is non-vegetarian and your diet is eggetarian"
+        return None if dish.veg_type in ("veg", "egg") else "it is non-veg and your diet is eggetarian"
     if diet == "veg":
-        return None if dish.veg_type == "veg" else f"it is marked {dish.veg_type} and your diet is veg"
+        what = "it contains egg" if dish.veg_type == "egg" else "it is non-veg"
+        return None if dish.veg_type == "veg" else f"{what} and your diet is veg"
     if diet == "jain":
         ok = dish.veg_type == "veg" and dish.jain_friendly
         return None if ok else "it is not Jain-friendly"

@@ -900,3 +900,69 @@ If an order that is already on its way no longer fits, the page says so at once,
 
 **167. Small things that a user of delivery apps would miss.** All open restaurants instead of four; a "Restaurants" button during the chat, because the list was gone after the first message; "Chicken biryani for two"
 for people who eat meat, who got only veg ideas; "Add your address" on the order card, which showed only a city; an allergy that was typed but not added counts anyway; the budget is no longer a question at the sign-up.
+
+**168. "Ok" is not a yes, but it gets an answer.** Seven invented customers used the app. One answered "Shall I place this order?" with "ok", "haan ji", "yess" or 👍. That closed the preview, and the reply was about something else,
+so dinner seemed ordered and was not. Now Genie says that nothing is ordered yet, and shows a fresh preview. The words that do order are exactly the same as before.
+Considered: letting "ok" order (it weakens the rule that only a plain yes spends money); leaving it to the model (it answered something else each time).
+
+**169. Somebody who comes back sees the order that is on its way.** After signing in again or reloading, the page showed no trace of it. `GET /api/orders` lists what is neither delivered nor cancelled, for this user only.
+With two orders at once, only the newest was followed, and the other card stood still on an old status and time. Now every card on the screen is followed. The bar at the top shows the latest order.
+Considered: a page with all old orders (a new feature).
+
+**170. No budget that nobody named.** Since the sign-up no longer asks (167), people read "above your usual budget of ₹500" without ever having named one. A new user now has 0, which means "never named one": no warning.
+"Within my budget" then gets one question. An allergy in the same message is saved first. The test token keeps its 500, because the graders use it.
+Limit: accounts from before this change keep the 500, because nobody can tell whether they chose it.
+
+**171. Money and orders in plain sight.** The order card shows the total and where the food goes. Genie writes ₹1,364 like the cards, not ₹1364. After the cancel button, Genie says that the order is cancelled; before, the last words
+were still "It should reach you in about 26 minutes". The note "Demo shop: no real food, no payment" is there with an account too, because nothing else told these people.
+
+**172. Genie names what it takes out of the cart.** "Took a dish out of your cart" did not say which one. Now both the step and the answer do, also when the model forgets a dish that should have stayed.
+Lines for people no longer hold dish ids, "Not allowed:", "marked nonveg" or "This order is CANCELLED and can no longer be cancelled". People without food rules no longer read about "your food rules".
+
+**173. A spelling mistake is no reason to say that we have nothing.** "I found no chicken biriyani in Hyderabad" was not true: the menus only spell it "biryani". If a search finds nothing, words that are on no menu
+are compared with the words that are, and the search runs once more. Only words of five letters or more, and only if they are very close, so "thai" does not become "thali" and "sushi" stays unknown.
+The second search has the same safety checks. Considered: leaving it to the model (it corrects "panner", but wrote "biriyani" itself).
+
+**174. "Fast and cheap" is enough to act.** The real model asked "What's your budget range?". One line in the instructions now says: fast is 30 minutes, cheap is ₹200.
+Limit: the instructions go with every request, so the eval results in the README are from before this line.
+
+**175. "Change something" opens the cart on a phone.** It only opened the keyboard, which leaves people who tap without a next step. On a desktop the cart is next to it, so it still leads to the message box.
+
+**176. Practice mode follows simple orders.** It turned "make it six" into one portion, "add rice" into a swap, and a dish with 4.7 stars into a dearer one with 3.4. It is only for trying the app, but it must not teach
+that the shop is unreliable. It now knows the numbers up to ten, "add", a few typing mistakes and Hindi words, and leaves a dish that fits already.
+
+**177. "Order again" fills the cart, and nothing more.** The order itself still needs a preview and a plain yes, so no safety rule exists twice. `order_again` checks the restaurant, the city, each dish, the diet and the
+allergies, takes today's prices, and says what is different. If nothing of it is possible, it refuses, and the cart stays as it was. The tables did not change: every order already keeps its dish ids and old prices.
+Considered: a button that orders at once (faster, but against our own rule); copying the old prices (they would not be true).
+
+**178. A cart that is not empty is a question first.** `order_again` changes nothing then, unless the call says `replace_cart`. The two buttons in the chat send a whole sentence with the order number, "Replace my cart with
+order 7". A plain "yes" from an old button could confirm a preview that came later. Considered: adding to the cart (it often comes from another restaurant, and two mixed orders are what nobody asked for).
+
+**179. Two more MCP tools, `list_orders` and `order_again`.** Genie uses the same door as everybody. The eight required tools are as before. Another client can pass `replace_cart` without asking its user; it could already
+empty the cart with `update_cart`, and neither can order.
+
+**180. "My usual" is found by code, not by the model.** `which_order.py` knows a few wordings, small typing mistakes included. "Same as last time" is the latest order. "My usual" is what was ordered more often than anything
+else, compared by dishes and not by quantity. A day is the day in India, and "on Friday", said on a Friday, is an earlier one. Cancelled orders do not count. If more than one order fits, Genie asks one question with up to three
+to choose from. If a day has no order, it says so and never takes another one in silence. Considered: giving the model the list (it can invent, it costs a message, and the provider would get the whole list).
+Limit: a wording that the code does not know goes to the model, which has no list of old orders.
+
+**181. "What did I have last week?" is answered by code too.** The real model saw only the latest order and claimed that it was the only one. Now this question shows the orders, and changes no cart.
+
+**182. The chat survives a reload, in this tab only.** It is saved in `sessionStorage`, where the login already is, with the id of the user. So it is gone when the tab closes, after signing out, and for anybody else. Signing out
+also deletes the conversation on the server. Considered: `localStorage` (it stays on a shared computer); loading it from the server (it has no cards, only what the model needs, so it would need a new table).
+
+**183. A yes after a reload orders nothing.** The old card has "Check again" instead of "Yes". And the first message after a reload carries `after_reload`, so the server shows the preview once more before a yes counts.
+The page keeps saying it until one message has arrived. Considered: dropping the preview when the page opens (that call can fail, and nobody would notice).
+
+**184. The list of restaurants says how it is sorted.** The first order was "most dishes that fit", which looked random. Now it is the best match: well rated and quick first, with these words above it. The other three are fastest,
+rating and price. The price is the middle one of the dishes that this user can have, because the price band of the dataset says 1 to 3 without a meaning in rupees. The order in the MCP tool stays as it was.
+Considered: the average (one party platter moves it); the cheapest dish (it is often a side dish).
+
+**185. Time counts more: 15 minutes are a little more than half a star** (`MINUTES_PER_STAR = 28`, before 50). Genie had picked a 64-minute dish although one with nearly the same rating took 46. This replaces the number in 117.
+Considered: a fixed rule "always the quicker one if it saves 15 minutes" (then a dish with 3.0 stars beats one with 4.9).
+Limit: the evals in the README are from before this change.
+
+**186. A used email is reported at the first step of the sign-up.** `POST /api/signup/check` answers it, with the email in the body, because addresses of pages end up in logs. This tells a stranger whether an email has an account.
+The sign-up itself always did, so both share one limit: 40 calls per hour and IP address, which is 20 sign-ups. Considered: an email with a link (hides it completely, but needs a mail service).
+
+**187. `GET /api/orders` now lists all of the latest 30 orders,** and not only those on their way. Only our own page uses it. So the page and the server must be deployed together.

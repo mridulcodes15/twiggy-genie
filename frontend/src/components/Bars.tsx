@@ -23,12 +23,12 @@ export function Logo() {
 
 const orderText = ({ order }: Genie) => order && SHORT_STATUS[order.status];
 
-/** Always visible in the demo. Nobody should wait at the door for a simulated dinner. */
-export function DemoNote({ onSignUp }: { onSignUp: () => void }) {
+/** Always visible, with an account too. Nobody should wait at the door for a simulated dinner, or wonder what they paid. */
+export function DemoNote({ onSignUp }: { onSignUp?: () => void }) {
   return (
-    <aside className={styles.note} aria-label="About this demo">
-      Demo: nothing real is delivered.
-      <button onClick={onSignUp}>Create account</button>
+    <aside className={styles.note} aria-label="About this shop">
+      Demo shop: no real food, no payment.
+      {onSignUp && <button onClick={onSignUp}>Create account</button>}
     </aside>
   );
 }

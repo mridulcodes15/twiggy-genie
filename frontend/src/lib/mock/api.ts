@@ -80,7 +80,7 @@ async function answer(message: string, emit: Emit) {
       event: "preview",
       data: {
         cart, is_second_question, delivery_city: user.city, delivery_address: user.address,
-        budget_warning: cart.total > user.budget ? `This costs ₹${cart.total}, above your usual budget of ₹${user.budget}.` : null,
+        budget_warning: user.budget && cart.total > user.budget ? `This costs ₹${cart.total}, above your usual budget of ₹${user.budget}.` : null,
       },
     });
   async function pick(dishId: string, quantity: number) {
@@ -103,7 +103,7 @@ async function answer(message: string, emit: Emit) {
       return say(`That's a big one. Nothing is ordered yet. ${inWords()} Are you sure? Say yes once more.`);
     }
     const { restaurant, total } = cart;
-    order = { id: 1024, status: "PLACED", restaurant_name: restaurant.name, items: cart.items, total, minutes_left: cart.eta_minutes!, can_cancel: true, placedAt: Date.now() };
+    order = { id: 1024, status: "PLACED", restaurant_name: restaurant.name, items: cart.items, total, minutes_left: cart.eta_minutes!, can_cancel: true, delivery_city: user.city, delivery_address: user.address, placed_at: new Date().toISOString(), placedAt: Date.now() };
     await tool("place_order", "Sending your order", "Placed order 1024", {}, { placed: true });
     await emit({ event: "order", data: orderNow() });
     cart = EMPTY_CART;
@@ -138,6 +138,7 @@ export const mockApi: Api = {
   resume: async () => null,
   startDemo: async (answers) => start(answers),
   login: async () => user,
+  checkEmail: async () => {},
   signUp: async (_email, _password, answers) => start(answers),
   signOut() {
     user = USER;
@@ -154,7 +155,7 @@ export const mockApi: Api = {
   removeLocation: async () => (user = { ...user, latitude: null, longitude: null }),
 
   openPlaces: async () => ({
-    restaurants: PLACES.map((place) => ({ ...place, city: user.city, eta_minutes: 30, dishes: MENUS[place.id].filter((dish) => dish.allowed) })),
+    restaurants: PLACES.map((place) => ({ ...place, city: user.city, eta_minutes: 30, typical_price: 286, dishes: MENUS[place.id].filter((dish) => dish.allowed) })),
     note: null,
     refused_dish: null,
   }),
@@ -173,6 +174,7 @@ export const mockApi: Api = {
   setQuantity: async (dishId, quantity) => change(dishId, () => quantity),
   removeDish: async (dishId) => change(dishId, () => 0),
 
+  orders: async () => (order ? [orderNow()] : []),
   order: async () => orderNow(),
   async cancelOrder() {
     order = { ...orderNow(), status: "CANCELLED", can_cancel: false, placedAt: 0 };

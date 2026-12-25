@@ -1,7 +1,8 @@
 "use client";
-/** The open restaurants for this place and this food choice: the best ones first, and all of them after a tap. */
+/** The open restaurants for this place and this food choice: a few first, and all of them after a tap. */
 import { useState } from "react";
-import { DIETS, splitName } from "@/lib/labels";
+import { DIETS, rupees, splitName } from "@/lib/labels";
+import { SORTS, type Sort, sorted } from "@/lib/places";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
 import { Minutes } from "./Marks";
@@ -13,6 +14,7 @@ const FEW = 4;
 export function Places({ genie }: { genie: Genie }) {
   const { user, welcome } = genie;
   const [all, setAll] = useState(false);
+  const [sort, setSort] = useState<Sort>("match");
   if (!welcome) return <p className={styles.looking} role="status">Looking around {user.city}…</p>;
 
   const { restaurants, note } = welcome.places;
@@ -31,8 +33,17 @@ export function Places({ genie }: { genie: Genie }) {
       <h3 className={styles.title}>
         {restaurants.length} {restaurants.length === 1 ? "place" : "places"}{choice} open in {user.city}
       </h3>
+      <div className={styles.sort}>
+        <label>
+          Sort by{" "}
+          <select value={sort} onChange={(event) => setSort(event.target.value as Sort)}>
+            {SORTS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <span>{SORTS.find(({ value }) => value === sort)!.hint}</span>
+      </div>
       <ul className={styles.places}>
-        {restaurants.slice(0, all ? undefined : FEW).map((place) => (
+        {sorted(restaurants, sort).slice(0, all ? undefined : FEW).map((place) => (
           <li key={place.id}>
             <button className={styles.place} onClick={() => genie.openMenu(place)}>
               <span className={styles.placeArt}>
@@ -41,6 +52,7 @@ export function Places({ genie }: { genie: Genie }) {
               <strong>{place.name}</strong>
               <span>{place.cuisine}</span>
               <span>from <Minutes value={place.eta_minutes} /></span>
+              <span>about {rupees(place.typical_price)} a dish</span>
               <span className={styles.rating}>
                 {place.rating} <span aria-hidden="true">★</span>
                 <span className="sr-only">out of 5</span>

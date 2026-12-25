@@ -16,12 +16,12 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from . import cart, catalogue, orders, restrictions
+from . import cart, catalogue, orders, past_orders, restrictions
 from .auth import user_from_token
 from .db import SessionLocal
 from .models import User
 from .schemas import (CartResponse, Cuisine, Diet, DishId, DishName, MaxEta, MaxPrice, MaxTotal, MenuFilters,
-                      MenuResponse, MinRating, NewAllergen, NewQuantity, OrderId, OrderOut, PlaceOrderResponse,
+                      MenuResponse, MinRating, NewAllergen, NewQuantity, OrderAgainResponse, OrderId, OrderList, OrderOut, PlaceOrderResponse,
                       PreviewResponse, Quantity, RestaurantId, RestaurantName, RestrictionRequest, RestrictionResponse, SearchFilters,
                       SearchResponse, SpiceMax, SpiceMin, VegOnly)
 from .settings import ALLOWED_ORIGINS, ON_A_HOST
@@ -83,7 +83,7 @@ def search_restaurants(dish: DishName | None = None, cuisine: Cuisine | None = N
     First come the restaurants with the most different dishes for this user, then the best by rating and delivery time.
     With `dish` or `restaurant_id` all matching dishes are listed, otherwise the best three of each place.
     usual_budget is what the user normally spends on a whole order. Stay within it, or ask before you go above it.
-    A limit that the user names counts instead.
+    0 means that they never named one. A limit that the user names counts instead.
     Dishes with the same name are options of one dish, with another price, time or spice level."""
     filters = SearchFilters(dish=dish, cuisine=cuisine, veg=veg, max_price=max_price, min_rating=min_rating,
                             max_eta_minutes=max_eta_minutes, spice_min=spice_min, spice_max=spice_max,
@@ -152,6 +152,23 @@ def cancel_order(order_id: OrderId) -> OrderOut:
     """Cancel an order. Possible only while it is PLACED or ACCEPTED."""
     with _shop() as (db, user):
         return orders.cancel_order(db, user, order_id)
+
+
+@mcp.tool()
+def list_orders() -> OrderList:
+    """The user's own latest orders, the newest first: dishes, total, date and status. For wishes like "my usual"."""
+    with _shop() as (db, user):
+        return past_orders.list_orders(db, user)
+
+
+@mcp.tool()
+def order_again(order_id: OrderId,
+                replace_cart: Annotated[bool, Field(description="True only if the user agreed to lose the cart they have.")] = False
+                ) -> OrderAgainResponse:
+    """Fill the cart with one of the user's old orders, at today's prices. This orders nothing: preview_order comes next.
+    changes says what is different or can't be added: tell the user. If added is false, the cart was not empty: ask first."""
+    with _shop() as (db, user):
+        return past_orders.order_again(db, user, order_id, replace_cart)
 
 
 @mcp.tool()

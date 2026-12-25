@@ -11,16 +11,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from . import agent, clock, llm
 from .agent_tools import open_shop
-from .auth import bearer, user_from_token
+from .auth import bearer, current_user, user_from_token
 from .cart import lock_user
-from .db import SessionLocal
+from .db import SessionLocal, get_db
 from .limits import RateLimit, client_ip
 from .models import ChatUsage, Order, StoredConversation, User
 
@@ -43,6 +43,8 @@ class ChatRequest(BaseModel):
     conversation_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
     # Only for a spoken message: how sure the browser is about the words. 0 if it does not say. It only makes Genie more careful.
     confidence: Annotated[float, Field(ge=0, le=1)] | None = None
+    # The page was loaded again since the last message. Then a yes to the old preview orders nothing: Genie shows it once more.
+    after_reload: bool = False
 
 
 def _count_demo_message(db: Session, user: User) -> None:
@@ -79,7 +81,7 @@ def begin(token: str | None, body: ChatRequest, ip: str) -> tuple[User, agent.Co
         stored.busy_until = clock.now() + BUSY_SECONDS
 
         # A yes to an open preview needs no model and is always free: nobody gets stuck one word before dinner.
-        conversation = agent.Conversation(stored.history, stored.preview, stored.order_id)
+        conversation = agent.Conversation(stored.history, stored.preview, stored.order_id, body.after_reload)
         if agent.simple_answer(body.message, conversation) is None:
             if user.is_demo:
                 _count_demo_message(db, user)
@@ -127,6 +129,13 @@ async def _run(token: str, body: ChatRequest, user: User, conversation: agent.Co
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 _running: set[asyncio.Task] = set()  # Python may throw away a task that nobody holds on to
+
+
+@router.delete("/{conversation_id}", status_code=204)
+def forget(conversation_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """For logging out: what was said, and an open preview, are gone. Orders and the cart stay."""
+    db.execute(delete(StoredConversation).where(StoredConversation.user_id == user.id, StoredConversation.id == conversation_id))
+    db.commit()
 
 
 @router.post("")

@@ -19,7 +19,12 @@ const enter = {
 
 type Props = { item: ChatItem & { kind: "preview" }; genie: Genie };
 
-const writeInstead = () => document.getElementById("message")?.focus();
+/** The cart has the buttons for that. On a phone it opens, on a desktop it is there already, so the message box is next. */
+function change(genie: Genie) {
+  const cartIsThere = window.matchMedia("(min-width: 900px)").matches; // the same width as in page.module.css
+  if (cartIsThere) document.getElementById("message")?.focus();
+  else genie.show("cart");
+}
 
 export function PreviewTicket({ item, genie }: Props) {
   const { preview, status } = item;
@@ -71,7 +76,7 @@ export function PreviewTicket({ item, genie }: Props) {
           <p className={styles.hint}>Or just {genie.voice.canListen ? "say or type" : "type"} “yes”.</p>
         </>
       )}
-      {status === "changed" && <Changed genie={genie} />}
+      {(status === "changed" || status === "reloaded") && <Again genie={genie} status={status} />}
       <Stamp show={status === "placed"} />
     </motion.section>
   );
@@ -88,7 +93,7 @@ export function BigOrderTicket({ item, genie }: Props) {
       <p className={styles.bigTotal}>{total}</p>
       <p>{status === "placed" ? "Thanks for checking twice." : "Nothing is ordered yet. For big orders I always ask twice."}</p>
       {(status === "open" || status === "waiting") && <Buttons genie={genie} yes={`Yes, order for ${total}`} no="Not yet" />}
-      {status === "changed" && <Changed genie={genie} />}
+      {(status === "changed" || status === "reloaded") && <Again genie={genie} status={status} />}
       <Stamp show={status === "placed"} />
     </motion.section>
   );
@@ -101,18 +106,21 @@ function Buttons({ genie, yes, no }: { genie: Genie; yes: string; no: string }) 
       <button className="button primary" onClick={genie.confirm} disabled={resting}>
         {yes}
       </button>
-      <button className="button quiet" onClick={writeInstead} disabled={resting}>
+      <button className="button quiet" onClick={() => change(genie)} disabled={resting}>
         {no}
       </button>
     </div>
   );
 }
 
-function Changed({ genie }: { genie: Genie }) {
+/** This ticket can't be ordered any more, but a new look is one tap away. */
+function Again({ genie, status }: { genie: Genie; status: "changed" | "reloaded" }) {
   if (genie.cart.items.length === 0) return <p className={styles.warning}>Your cart is empty now.</p>;
   return (
     <>
-      <p className={styles.warning}>Your cart or profile changed since then.</p>
+      <p className={styles.warning}>
+        {status === "changed" ? "Your cart or profile changed since then." : "Not ordered yet. The page was loaded again since then."}
+      </p>
       <div className={styles.buttons}>
         <button className="button primary" onClick={genie.checkOrder} disabled={genie.busy || genie.changing}>
           Check again

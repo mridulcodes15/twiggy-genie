@@ -7,7 +7,8 @@ import type { Genie } from "@/lib/useGenie";
 import { Activity } from "./Activity";
 import { DishGrid, DishSkeletons } from "./Dishes";
 import { OrderCard } from "./OrderCard";
-import { FoodButton, Problem, Refusal, SwitchKitchen } from "./Notices";
+import { FoodButton, Problem, Refusal, ReplaceCart, SwitchKitchen } from "./Notices";
+import { PastOrders } from "./PastOrders";
 import { Places } from "./Places";
 import { StreamedText } from "./StreamedText";
 import { BigOrderTicket, PreviewTicket } from "./Tickets";
@@ -27,7 +28,7 @@ export function Chat({ genie }: { genie: Genie }) {
     const last = items.at(-1);
     if (!last) return;
     // Your own message, and cards that need an answer, always come into view.
-    if (["user", "preview", "refusal", "switch", "order", "places"].includes(last.kind)) following.current = true;
+    if (["user", "preview", "refusal", "switch", "order", "places", "past", "replace"].includes(last.kind)) following.current = true;
     const row = scroller.current?.querySelector<HTMLElement>("[data-row]:last-child");
     if (following.current && row) scroller.current!.scrollTo({ top: row.offsetTop - ROOM_ABOVE });
   }, [items]);
@@ -97,7 +98,7 @@ function Item({ item, genie }: { item: ChatItem; genie: Genie }) {
     case "user":
       return <p className={styles.slip}>{item.text}</p>;
     case "reply":
-      return <StreamedText text={item.text} />;
+      return <StreamedText text={item.text} atOnce={item.restored} />;
     case "activity":
       return <Activity steps={item.steps} />;
     case "loading":
@@ -118,6 +119,10 @@ function Item({ item, genie }: { item: ChatItem; genie: Genie }) {
         : <PreviewTicket item={item} genie={genie} />;
     case "order":
       return <OrderCard order={item.order} genie={genie} />;
+    case "past":
+      return <PastOrders orders={item.orders} genie={genie} />;
+    case "replace":
+      return <ReplaceCart item={item} genie={genie} />;
     case "error":
       return <Problem item={item} genie={genie} />;
   }

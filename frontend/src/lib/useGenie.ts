@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { allergenLabel, cartTrouble, EMPTY_CART, splitName } from "./labels";
+import { loadChat, saveChat } from "./memory";
+import { isMoving, latest, toFollow, withNews } from "./orders";
 import { ApiError } from "./server";
 import type {
   Cart, ChatEvent, ChatItem, Location, MenuDish, NewItem, Order, ProfileChange, Restaurant, SearchResponse, Step,
@@ -22,11 +24,10 @@ const LOAD_AGAIN_MS = 3000;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let lastId = 0;
-const newId = () => `item-${++lastId}`;
+const newId = () => `item-${crypto.randomUUID()}`; // no counter: after a reload it would start at 1 again
 
 /** What lies over the page. "unfit" asks what to do with a cart that does not fit any more. */
-export type Panel = "cart" | "profile" | "place" | "food" | "unfit";
+export type Panel = "cart" | "profile" | "orders" | "place" | "food" | "unfit";
 export type Flight = { id: string; dish: string; cuisine: string; from: DOMRect; to: DOMRect };
 export type Toast = { id: string; text: string; undo: () => void };
 
@@ -45,9 +46,11 @@ type Turn = {
 
 export function useGenie(startUser: User, onSignedOut: () => void) {
   const [user, setUser] = useState(startUser);
-  const [items, setItems] = useState<ChatItem[]>([]);
+  const [saved] = useState(() => loadChat(startUser.id)); // the chat from before a reload, or null
+  const [items, setItems] = useState<ChatItem[]>(saved?.items ?? []);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
-  const [order, setOrder] = useState<Order | null>(null); // the latest one
+  const [order, setOrder] = useState<Order | null>(null); // the latest one, if it was not finished when the page opened
+  const [orders, setOrders] = useState<Order[]>([]); // for "Your orders", the newest first
   // For the empty chat. `rules` says for which city and food rules it was loaded.
   const [welcome, setWelcome] = useState<{ rules: string; places: SearchResponse; suggestions: Suggestion[] } | null>(null);
   const [busy, setBusy] = useState(false); // Genie is working: do not start a second turn
@@ -65,8 +68,12 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
   const inTurn = useRef(false);
   const inChange = useRef(false);
 
-  // A new id each time the page opens. An old preview that nobody can see any more can then not be ordered.
-  const [conversationId] = useState(() => crypto.randomUUID());
+  // The same conversation goes on after a reload, but the first message tells the server about the reload. A preview from
+  // before it can then not be ordered: the server shows it once more.
+  const [conversationId] = useState(() => saved?.conversationId ?? crypto.randomUUID());
+  const afterReload = useRef(saved !== null);
+
+  useEffect(() => saveChat({ userId: startUser.id, conversationId, items, busy }), [items, busy]);
 
   // ---------- Small helpers ----------
 
@@ -91,8 +98,15 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
 
   /** The newest state of an order, in the bar at the top and on all its cards. */
   function showOrder(order: Order) {
-    setOrder(order);
+    setOrder((current) => latest(current, order));
+    setOrders((all) => withNews(all, order));
     setItems((all) => all.map((item) => (item.kind === "order" && item.order.id === order.id ? { ...item, order } : item)));
+  }
+
+  async function loadOrders() {
+    const orders = await api.orders();
+    setOrders(orders);
+    return orders;
   }
 
   /** The words for the user. An expired login ends the visit. */
@@ -106,6 +120,8 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
 
   useEffect(() => {
     api.cart().then(setCart, () => {});
+    // Somebody who comes back, or reloads the page, must see the food that is on its way.
+    loadOrders().then((orders) => orders.filter(isMoving).forEach(showOrder), () => {});
   }, []);
 
   const rules = [user.city, user.diet, user.latitude, ...user.allergens].join();
@@ -143,12 +159,13 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
     }
   }
 
-  // The order moves by itself on the server. We look every few seconds until it is finished.
-  const moving = order && order.status !== "DELIVERED" && order.status !== "CANCELLED" ? order.id : null;
+  // Orders move by themselves on the server. We look every few seconds until all of them are finished.
+  const moving = toFollow(order, items).join();
   useEffect(() => {
-    if (moving === null) return;
+    if (!moving) return;
     const timer = setInterval(() => {
-      if (!document.hidden) api.order(moving).then(showOrder, () => {}); // if it fails, the next look is soon
+      if (document.hidden) return;
+      for (const id of moving.split(",")) api.order(Number(id)).then(showOrder, () => {}); // if it fails, the next look is soon
     }, ORDER_CHECK_MS);
     return () => clearInterval(timer);
   }, [moving]);
@@ -169,13 +186,14 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
     setBusy(true);
     voice.stop();
     add({ kind: "user", text });
-    moveTickets(["open", "changed"], "waiting"); // any message closes the open preview
+    moveTickets(["open", "changed", "reloaded"], "waiting"); // any message closes the open preview
 
     const turn: Turn = {
       text, confidence, said: [], replyId: null, activityId: null, added: null, found: [], acted: false, ordering: false,
     };
     try {
-      await api.chat(text, conversationId, (event) => handle(event, turn), confidence);
+      await api.chat(text, conversationId, (event) => handle(event, turn), afterReload.current, confidence);
+      afterReload.current = false; // only now: a message that did not arrive has told the server nothing
       if (!turn.acted) for (const { place, dishes } of turn.found) add({ kind: "dishes", place, dishes });
     } catch (error) {
       const message = explain(error);
@@ -271,6 +289,12 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
         break;
       case "profile":
         setUser((user) => ({ ...user, ...data }));
+        break;
+      case "past_orders":
+        add({ kind: "past", orders: data.orders });
+        break;
+      case "replace_cart":
+        add({ kind: "replace", orderId: data.order_id });
         break;
       case "food_choice":
         add({ kind: "food" });
@@ -379,9 +403,27 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
     remove(loading);
   }
 
+  /** The button at the top. After coming back, the chat has no card of the order yet. */
+  function findOrder() {
+    if (order && !items.some((item) => item.kind === "order" && item.order.id === order.id)) add({ kind: "order", order });
+  }
+
+  /** Genie does the rest: checks what is possible today, asks before it replaces a cart, and shows a preview. */
+  function orderAgain(id: number) {
+    closePanel();
+    void send(`Order ${id} again`);
+  }
+
+  /** The message names the order. A plain "yes" from an old button could answer a newer question. */
+  function answerReplace(item: ChatItem & { kind: "replace" }, replace: boolean) {
+    remove(item.id);
+    void send(replace ? `Replace my cart with order ${item.orderId}` : "Keep my cart");
+  }
+
   async function cancelOrder(id: number) {
     try {
       showOrder(await api.cancelOrder(id));
+      say(`Order ${id} is cancelled. Nothing will be delivered.`); // the last words were still "It should reach you in 30 minutes"
     } catch (error) {
       say(explain(error));
     }
@@ -431,6 +473,7 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
   function show(panel: Panel) {
     voice.stop(); // the panel would hide that Genie is listening, and the mute button
     askAboutCart.current = false;
+    if (panel === "orders") loadOrders().catch(() => {}); // the old list stays
     setPanel(panel);
   }
 
@@ -468,11 +511,11 @@ export function useGenie(startUser: User, onSignedOut: () => void) {
     // null while loading. Never the restaurants of the old city under the name of the new one.
     welcome: welcome?.rules === rules ? welcome : null,
     panel, show, closePanel, before, goBack, removeUnfit, showPlaces, changeAllergen,
-    user, items, cart, order, busy, changing, flights, cartPulse, toast, voice, talk,
+    user, items, cart, order, orders, busy, changing, flights, cartPulse, toast, voice, talk,
     send: (text: string, confidence?: number) => void send(text, confidence),
     confirm: () => void send("yes"),
     checkOrder: () => void send("Check my order"),
-    addDish, switchKitchen, removeDish, openMenu, cancelOrder,
+    addDish, switchKitchen, removeDish, openMenu, findOrder, cancelOrder, orderAgain, answerReplace,
     setQuantity: (dishId: string, quantity: number) => void tryChange(() => api.setQuantity(dishId, quantity)),
     dismiss: remove,
     changeProfile: (change: ProfileChange) => changeUser(() => api.changeProfile(change)),

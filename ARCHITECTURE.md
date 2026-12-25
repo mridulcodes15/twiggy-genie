@@ -7,7 +7,8 @@ How Twiggy Genie works, in about five minutes. Numbers in brackets, like (20), a
 3. [Why the confirmation id lives in code](#why-the-confirmation-id-lives-in-code)
 4. [How Genie decides to ask or to act](#how-genie-decides-to-ask-or-to-act)
 5. [Enforced in code, or only asked in the prompt](#enforced-in-code-or-only-asked-in-the-prompt)
-6. [Running it](#running-it), [evals](#evals), [tables and files](#tables-and-files)
+6. [Ordering again](#ordering-again), [after a reload](#after-a-reload)
+7. [Running it](#running-it), [evals](#evals), [tables and files](#tables-and-files)
 
 ## The big picture
 
@@ -75,6 +76,7 @@ An order costs money. So the rule is not a sentence but a row in the database:
 - **It works once.** One UPDATE claims it, so two calls at the same moment cannot order twice (20).
 - **Genie's model never sees it.** The id stays on the server, and `place_order` is not among the model's tools; a call to it anyway is refused (76). Our own code orders, if
   the message is a plain yes **and** a preview was the last thing in this conversation (77). "Yes but make it two" is not a plain yes.
+  "Ok" is not one either: it orders nothing, and Genie says so and asks again (168).
 - **Above Rs 2,000** the first yes only gets a second preview with a second id (24, 80).
 
 **The limit of this:** another MCP client gets the id from `preview_order` and could call `place_order` without asking its user. The server can insist on the two steps, but
@@ -117,18 +119,32 @@ costs one more message and no money (93).
 
 - **The model** reads the wish, and picks search filters and a dish. Its tools are `search_restaurants`, `get_menu`, `set_cart`, `add_restriction`, `track_order` and
   `cancel_order`. The loop is `ask_model()` in `agent.py`, for at most 8 steps (87).
-- **Our code** sorts the results (rating minus a fiftieth of the minutes, 117), builds the cart, shows the preview, says why this dish was picked, and warns when it takes over 60 minutes,
+- **Our code** sorts the results (rating against time: 15 minutes count a little more than half a star, 185), builds the cart, shows the preview, says why this dish was picked, and warns when it takes over 60 minutes,
   with something quicker (107, 130).
 - **`set_cart`** is ours and not from the MCP server. The model names the complete cart it wants. Our code compares it with the real cart and calls the MCP tools for the differences. If the
   shop refuses a dish, the old cart comes back (92).
 - **No model at all** for a plain yes or no, "check my order", a yes to an open question (99, 109), and the warning when a new allergy makes an order on its way
   unsafe (146).
+- **An old order** is found and put into the cart by our code, without a model (180). See [the next part](#ordering-again).
 - **A swap** stays at the restaurant of the cart if it has a dish that fits (106). It brings another dish, not the same one in another size (151). "Less spicy" means at least one
   level below the dish that is replaced (91).
-- **The usual budget** from the profile only gives a warning in the preview (17). It becomes a limit when the user says something like "within my budget" (150).
+- **The usual budget** from the profile only gives a warning in the preview (17). It becomes a limit when the user says something like "within my budget" (150). Somebody who never named one gets no warning (170).
 
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also within a turn. A model that failed rests for a while. If
 all of them rest, Genie waits for up to 30 seconds, and only then apologises (75, 89).
+
+## Ordering again
+
+"My usual", "same as last time", "what I had on Friday", or the button **Order again** in "Your orders":
+
+1. `which_order.py` finds the order that is meant, among this user's own orders. If several fit, Genie asks one question. If there are none, it says so (180).
+2. The tool `order_again` checks the restaurant, the city, every dish, the diet and the allergies again. It fills the cart at today's prices, and names each new price and each dish that is left out (177).
+3. If the cart is not empty, step 2 changes nothing, and Genie asks first (178).
+4. Then comes the usual preview, and the usual yes. No part of this can order.
+
+## After a reload
+
+The page keeps the chat in the tab, for this user only, and forgets it at sign-out (182). The first message after a reload tells the server so. A yes then shows the preview again and orders nothing (183).
 
 ## Speaking with Genie
 
@@ -209,8 +225,10 @@ our search, ranking, radius or delivery times (142). Results: [README](README.md
 | `app/location.py` | The user's optional location |
 | `app/demo.py`, `app/limits.py` | Demo sessions, their cleanup, and the limit per IP address |
 | `app/orders.py` | Preview, place, track, cancel |
+| `app/past_orders.py` | The list of old orders, and "order again" |
+| `app/which_order.py` | Which old order is meant by "my usual" or "on Friday" |
 | `app/simulator.py`, `app/clock.py` | Order status from the time that has passed |
-| `app/mcp_server.py` | The ten MCP tools |
+| `app/mcp_server.py` | The twelve MCP tools: the eight required ones, and four of our own |
 | `app/chat.py` | `POST /api/chat`: limits, saved conversations, the event stream |
 | `app/agent.py` | Genie: the tool-calling loop, and the code that orders after a yes |
 | `app/agent_tools.py` | The MCP client, and short wordings of tool results |

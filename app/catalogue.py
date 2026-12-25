@@ -5,6 +5,8 @@ The routes at the bottom only connect them to URLs.
 """
 import re
 from dataclasses import dataclass
+from difflib import get_close_matches
+from statistics import median
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,7 +18,7 @@ from .db import get_db
 from .eta import find_city, travel_minutes
 from .models import Dish, Restaurant, User
 from .rules import dish_allowed, unknown_allergens
-from .schemas import MenuDish, MenuFilters, MenuResponse, RestaurantOut, SearchFilters, SearchResponse, SearchResult
+from .schemas import ListFilters, MenuDish, MenuFilters, MenuResponse, RestaurantOut, SearchFilters, SearchResponse, SearchResult
 
 DISHES_PER_RESTAURANT = 3  # examples in a search without a dish name. The menu has them all.
 MIN_CHOICE = 2  # different dishes. A restaurant with less for this user is not offered, unless they asked for it.
@@ -24,9 +26,13 @@ SPICE_WORDS = ("not spicy", "mild", "medium spicy", "medium spicy", "spicy", "ve
 MEDIUM = 2  # offered to someone who wanted it spicy, if there is nothing spicier. Mild would be no answer.
 
 
+MINUTES_PER_STAR = 28  # so 15 minutes count a little more than half a star
+
+
 def worth(rating: float, minutes: int) -> float:
-    """For ranking: five more minutes cost a tenth of a star. So 4.6 stars in 30 minutes beat 4.9 stars in 50."""
-    return rating - minutes / 50
+    """For ranking. Of two dishes that are about equally good, the one that is 15 minutes quicker wins: 4.5 stars in 45
+    minutes beat 5.0 stars in 60. A clearly better dish is still worth the wait."""
+    return rating - minutes / MINUTES_PER_STAR
 
 
 def base_name(name: str) -> str:
@@ -100,6 +106,8 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
     """Open restaurants in the user's city with at least one dish that passes every filter and is safe.
     Those where the user can have the most different dishes come first, then the best by rating and delivery time."""
     answer = _search(db, user, filters)
+    if not answer.restaurants and filters.dish and (dish := _as_on_the_menus(db, filters.dish)):
+        answer = _search(db, user, filters.model_copy(update={"dish": dish}))
     answer.usual_budget = user.budget  # an MCP client cannot see the profile, so it learns the budget here
     return answer
 
@@ -118,6 +126,7 @@ def _search(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
             **RestaurantOut.model_validate(match.restaurant).model_dump(),
             matching_dishes=len(match.dishes),
             price_from=min(d.price for d in match.dishes),
+            typical_price=round(median(d.price for d in match.dishes)),
             eta_minutes=min(d.prep_minutes for d in match.dishes) + match.travel,
             choice=match.choice,
             dishes=[_menu_dish(d, user, match.travel) for d in shown],
@@ -126,12 +135,27 @@ def _search(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
     return SearchResponse(restaurants=results) if results else _why_nothing(db, user, filters)
 
 
+def _as_on_the_menus(db: Session, search: str) -> str | None:
+    """'chiken biriyani' -> 'chicken biryani'. None if there is nothing to correct.
+    Only words that are on no menu change, and only long ones: a short one is too easily close to another dish, as "thai" is
+    to "thali". The corrected search goes through the same safety checks."""
+    known = set().union(*(word_set(name) for name in db.scalars(select(Dish.name).distinct())))
+    words = sorted(word_set(search))
+    corrected = [(get_close_matches(word, known, n=1, cutoff=0.83) or [word])[0] if word not in known and len(word) >= 5 else word
+                 for word in words]
+    return " ".join(corrected) if corrected != words else None
+
+
+def _all(user: User) -> str:
+    """Somebody who eats everything has no food rules, and should not read about them."""
+    return "both your wishes and your food rules" if user.diet != "nonveg" or user.allergens else "your wishes"
+
+
 def _why_nothing(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
     """An empty result with its reason. If the dish exists here but is unsafe for this user, say that. It is not the same as "we don't have it"."""
     if filters.restaurant_id:  # the reasons below are about the whole city
         place = db.get(Restaurant, filters.restaurant_id)
-        return SearchResponse(restaurants=[], note=f"{place.name if place else 'This restaurant'} has nothing that fits "
-                                                   "both your wishes and your food rules.")
+        return SearchResponse(restaurants=[], note=f"{place.name if place else 'This restaurant'} has nothing that fits {_all(user)}.")
     if filters.restaurant:
         places = [r for r in db.scalars(select(Restaurant).where(Restaurant.city == find_city(user.city)))
                   if _is_called(r, filters.restaurant)]
@@ -159,8 +183,7 @@ def _why_nothing(db: Session, user: User, filters: SearchFilters) -> SearchRespo
                 travel = travel_minutes(dish.restaurant, city, user.location)
                 return SearchResponse(restaurants=[], note=f"{dish.name}: {verdict.reason}",
                                       refused_dish=_menu_dish(dish, user, travel))
-    return SearchResponse(restaurants=[],
-                          note="I found nothing that fits both your wishes and your food rules.")
+    return SearchResponse(restaurants=[], note=f"I found nothing that fits {_all(user)}.")
 
 
 def _spiciest(db: Session, user: User, filters: SearchFilters) -> int:
@@ -236,9 +259,12 @@ router = APIRouter(prefix="/api/restaurants", tags=["restaurants"])
 
 
 @router.get("", response_model=SearchResponse)
-def search_route(filters: Annotated[SearchFilters, Query()],
+def search_route(filters: Annotated[ListFilters, Query()],
                  user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return search_restaurants(db, user, filters)
+    answer = search_restaurants(db, user, filters)
+    if filters.sort == "best_match":
+        answer.restaurants.sort(key=lambda place: -worth(place.rating, place.eta_minutes))
+    return answer
 
 
 @router.get("/{restaurant_id}/menu", response_model=MenuResponse)

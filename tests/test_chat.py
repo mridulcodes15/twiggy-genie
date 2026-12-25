@@ -3,6 +3,7 @@ import asyncio
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 
@@ -11,6 +12,7 @@ from app.agent import ALREADY_ORDERED, ANOTHER_DISH, ASK_YES, CLEARLY_HEARD, MAX
     stated_limit, wants_another_dish
 from app.agent_tools import DOING, TRIED, ToolResult, for_model, summary
 from app.models import ChatUsage, Dish, StoredConversation
+from app.money import rupees
 
 CHAT = "conversation-1"
 UNSAFE, SAFE = "D0581", "D0582"  # R024 in Chennai: a prawn curry and a fish fry
@@ -139,6 +141,32 @@ def test_preview_then_yes_places_the_order(talk, login, orders, model):
     assert second.all("cart")[-1]["items"] == []
 
 
+@pytest.mark.parametrize("text", ["ok", "Okay!", "sure", "haan ji", "yess", "yes yes", "order kar do", "theek hai", "👍", "confirm", "do it"])
+def test_nearly_a_yes_orders_nothing_and_says_so(talk, login, orders, text):
+    """Before, "ok" closed the preview and got an answer about something else. The customer believed that dinner was on its way."""
+    me = login()
+    talk(me, "dosa", ADD_AND_PREVIEW)
+    answer = talk(me, text)  # no model is asked
+    assert orders(me) == 0 and "Nothing is ordered yet" in answer.text and len(answer.all("preview")) == 1
+    talk(me, "yes")
+    assert orders(me) == 1
+
+
+@pytest.mark.parametrize("text", ["ok but make it two", "yes 2", "ok cancel", "sure, with no peanuts", "good food"])
+def test_more_than_a_yes_goes_to_the_model(talk, login, orders, text):
+    me = login()
+    talk(me, "dosa", ADD_AND_PREVIEW)
+    talk(me, text, "One moment.")
+    assert orders(me) == 0
+
+
+def test_nearly_a_yes_to_a_big_order_starts_over(talk, login, orders):
+    me = login()
+    _big_preview(talk, me)
+    talk(me, "yes")
+    assert talk(me, "ok").all("preview")[0]["is_second_question"] is False and orders(me) == 0
+
+
 def test_yes_without_a_preview_orders_nothing(talk, login, orders, shop):
     me = login()
     shop.add(me)  # even with a full cart
@@ -208,7 +236,7 @@ def test_an_old_preview_is_shown_again(talk, login, orders, clock):
     me = login()
     talk(me, "R001", ADD_AND_PREVIEW)
     clock.forward(11 * 60)
-    assert "expired" in talk(me, "yes").text
+    assert "too old, so let's look once more" in talk(me, "yes").text
     assert orders(me) == 0
 
 
@@ -328,7 +356,7 @@ def test_every_question_for_a_yes_names_the_dishes_the_total_and_the_time(talk, 
         cart = answer.all("preview")[0]["cart"]
         for dish in cart["items"]:
             assert f"{dish['quantity']} x {dish['name']}" in answer.text
-        assert f"₹{cart['total']}, in about {cart['eta_minutes']} minutes" in answer.text
+        assert f"{rupees(cart['total'])}, in about {cart['eta_minutes']} minutes" in answer.text
 
 
 @pytest.mark.parametrize("nonsense", [-1, 1.5, "loud"])
@@ -415,6 +443,15 @@ def test_set_cart_changes_only_what_is_different(talk, login, shop):
         {"dish_id": "D0001", "quantity": 3}, {"dish_id": "D0005", "quantity": 0},
         {"dish_id": "D0003", "quantity": 1}, {}]
     assert {i["dish_id"]: i["quantity"] for i in shop.cart(me)["items"]} == {"D0001": 3, "D0003": 1}
+
+
+def test_genie_names_what_it_took_out(talk, login, shop):
+    """"Took a dish out of your cart" left people looking for what was gone."""
+    me = login()
+    shop.add(me, "D0001")
+    events = talk(me, "a rava upma too", [set_cart(D0003=1)])  # the model forgets the dosa
+    assert "I took Mysore Masala Dosa out of your cart." in events.text
+    assert "Took Mysore Masala Dosa out of your cart" in [step["summary"] for step in events.all("tool_end")]
 
 
 def test_a_refused_swap_brings_the_old_cart_back(talk, login, shop, model):
@@ -551,6 +588,31 @@ def test_without_a_word_about_the_budget_it_only_warns(talk, login, model):
     assert "Budget:" not in model.seen[0] and "This costs ₹343, above your usual budget of ₹300." in events.text
 
 
+@pytest.fixture
+def newcomer(client):
+    """Somebody who answered the two questions of the web page. Nobody asked them for a budget."""
+    answer = client.post("/api/signup", json={"email": f"{uuid4().hex}@example.com", "password": "only-for-tests", "diet": "nonveg",
+                                             "city": "Bengaluru"})
+    return {"Authorization": f"Bearer {answer.json()['token']}"}
+
+
+def test_nobody_hears_about_a_budget_that_they_never_named(client, talk, newcomer):
+    """The page said "above your usual budget of ₹500" to people who had never named one."""
+    assert client.get("/api/me", headers=newcomer).json()["budget"] == 0
+    events = talk(newcomer, "dosa for four", [set_cart(D0001=4)])
+    assert events.all("preview")[0]["budget_warning"] is None and "budget" not in events.text
+    client.patch("/api/me", headers=newcomer, json={"budget": 600})
+    assert "above your usual budget of ₹600" in talk(newcomer, "check my order").text
+
+
+def test_an_unknown_budget_is_a_question(client, talk, newcomer):
+    assert talk(newcomer, "something nice within my budget").text.count("?") == 1  # no model is asked
+    talk(newcomer, "something nice within my budget, under 300", "Sure.")
+    assert client.get("/api/me", headers=newcomer).json()["allergens"] == []
+    talk(newcomer, "I'm allergic to peanuts, something within my budget", "Noted.")  # the allergy never waits
+    assert client.get("/api/me", headers=newcomer).json()["allergens"] == ["peanut"]
+
+
 def test_the_budget_in_our_own_warning_is_no_limit(talk, login, shop):
     """A real model read "above your usual budget of ₹500", took it for a limit, and cut two portions down to one."""
     me = login("veg")
@@ -575,7 +637,7 @@ def test_a_limit_counts_even_if_the_model_forgets_it(talk, login, shop):
     relaxed = talk(me, "ok, 400 is fine", [set_cart(max_total=400, D0001=1)])
     assert relaxed.all("preview")[0]["max_total"] == 400
     talk(me, "yes")
-    assert talk(me, "the same again", [set_cart(D0001=1)]).all("preview")[0]["max_total"] is None
+    assert talk(me, "one more of these", [set_cart(D0001=1)]).all("preview")[0]["max_total"] is None
 
 
 def test_order_something_asks_one_question(talk, login):
@@ -1023,6 +1085,15 @@ def test_a_refused_order_says_the_reason_once(client, talk, login, shop, orders)
     assert answer.count("contains peanut") == 1 and orders(me) == 0
 
 
+def test_no_dish_ids_or_program_words_for_people(client, talk, login, shop):
+    me = login()
+    talk(me, "lemon rice", [set_cart(D0010=1)])
+    client.post("/api/me/restrictions", headers=me, json={"allergens": ["peanut"]})
+    events = talk(me, "yes")
+    for line in [events.text, *[step["summary"] for step in events.all("tool_end")]]:
+        assert not re.search(r"D\d{4}|Not allowed|cannot be placed", line), line
+
+
 @pytest.mark.parametrize("name, sent, data, line", [
     ("view_cart", {}, {"items": []}, "Looked at your cart"),
     ("preview_order", {}, {"cart": {"total": 300}}, "Previewed your order"),
@@ -1030,14 +1101,14 @@ def test_a_refused_order_says_the_reason_once(client, talk, login, shop, orders)
     ("place_order", {}, {"placed": False}, "Held back a big order until your second yes"),
     ("add_to_cart", {"dish_id": "D1"}, {"items": [{"dish_id": "D1", "name": "Dosa"}]}, "Added Dosa to your cart"),
     ("update_cart", {"dish_id": "D1", "quantity": 2}, {"items": [{"dish_id": "D1", "name": "Dosa"}]}, "Changed Dosa to 2"),
-    ("update_cart", {"dish_id": "D1", "quantity": 0}, {"items": []}, "Took a dish out of your cart"),
+    ("update_cart", {"dish_id": "D1", "quantity": 0}, {"items": []}, "Took Dosa out of your cart"),
     ("get_menu", {}, {"restaurant": {"name": "Hut"}}, "Read the menu of Hut"),
     ("track_order", {}, {"id": 24, "status": "OUT_FOR_DELIVERY"}, "Checked order 24: out for delivery"),
     ("cancel_order", {}, {"id": 24, "status": "CANCELLED"}, "Cancelled order 24"),
     ("add_restriction", {}, {"diet": "veg", "allergens": ["peanut"]}, "Saved your food rules: veg, never peanut"),
     ("search_restaurants", {}, {"restaurants": [1, 2], "note": None}, "Found 2 open places")])
 def test_the_lines_say_what_was_done(name, sent, data, line):
-    assert summary(name, sent, ToolResult(True, data)) == line
+    assert summary(name, sent, ToolResult(True, data), removed="Dosa") == line
 
 
 def test_every_tool_has_words_for_a_refusal():
