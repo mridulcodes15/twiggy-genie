@@ -1,58 +1,40 @@
 "use client";
-/**
- * The profile. Changes count only after "Save", so nobody switches an allergen off by accident.
- * The location is the exception: "Remove my location" must really remove it, at once.
- */
+/** The rest of the profile. Food and place have their own buttons at the top of the page. */
 import { useState } from "react";
+import { rupees } from "@/lib/labels";
 import type { Genie } from "@/lib/useGenie";
-import { LocationPicker } from "./LocationPicker";
-import { ProfileFields } from "./ProfileFields";
-import styles from "./ProfilePanel.module.css";
+import styles from "./Panels.module.css";
 
-export function ProfilePanel({ genie, onClose, onSignOut }: { genie: Genie; onClose: () => void; onSignOut: () => void }) {
+export function ProfilePanel({ genie, onSignOut }: { genie: Genie; onSignOut: () => void }) {
   const { user } = genie;
-  const [draft, setDraft] = useState(user);
-  const [saving, setSaving] = useState(false);
+  const [budget, setBudget] = useState(user.budget);
   const [error, setError] = useState<string | null>(null);
-
-  // Sharing a location can change the city, and with it the address. The draft follows.
-  const [place, setPlace] = useState(user.city);
-  if (place !== user.city) {
-    setPlace(user.city);
-    setDraft({ ...draft, city: user.city, address: user.address });
-  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    setSaving(true);
-    const problem = await genie.saveProfile(draft);
-    setSaving(false);
-    if (problem) setError(problem);
-    else onClose();
+    const problem = await genie.changeProfile({ budget });
+    setError(problem);
+    if (!problem) genie.closePanel();
   }
 
   return (
     <form className={styles.panel} onSubmit={save}>
-      <h2>Your food rules</h2>
-      <ProfileFields profile={draft} onChange={(change) => setDraft({ ...draft, ...change })}>
-        <LocationPicker genie={genie} />
-      </ProfileFields>
-      <div className={styles.address}>
-        <label htmlFor="address">Address</label>
+      <h2>Your profile</h2>
+      <p className={styles.email}>{user.email ?? "You're trying the demo. It lasts one day."}</p>
+      <div className={styles.budget}>
+        <label htmlFor="budget">Usual budget per order</label>
+        <output htmlFor="budget" className="numbers">{rupees(budget)}</output>
         <input
-          id="address" value={draft.address} maxLength={300} autoComplete="street-address"
-          placeholder="Flat, building, street"
-          onChange={(event) => setDraft({ ...draft, address: event.target.value })}
+          id="budget" type="range" min={100} max={2000} step={50} value={budget}
+          onChange={(event) => setBudget(Number(event.target.value))}
+          style={{ "--filled": `${((budget - 100) / 1900) * 100}%` } as React.CSSProperties}
         />
+        <p>I'll tell you when an order goes over. It won't stop you.</p>
       </div>
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button className="button primary" disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button type="button" className="button quiet" onClick={onSignOut}>
-          Sign out
-        </button>
+        <button className="button primary" disabled={budget === user.budget}>Save</button>
+        <button type="button" className="button quiet" onClick={onSignOut}>{user.is_demo ? "Leave the demo" : "Sign out"}</button>
       </footer>
     </form>
   );

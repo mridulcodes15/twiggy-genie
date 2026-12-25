@@ -23,8 +23,10 @@ again (`python -m app.seed` or `scripts\dev.ps1`). The file is made anew, and lo
 
 ## Demo sessions
 
-`POST /api/demo/session` with `{"preset": "veg-mumbai"}` (or `jain-pune`, `nonveg-hyderabad`) creates a demo user and
-returns a token for 24 hours. At most 20 per hour from one IP address. Older demo users are deleted whenever a new one starts.
+`POST /api/demo/session` with `{"diet": "veg", "allergens": ["peanut"], "city": "Mumbai"}` creates a demo user and
+returns a token for 24 hours. `diet` is `nonveg`, `veg`, `jain` or `eggetarian`, and `allergens` may be left out. Instead of `city` you can send
+`"location": {"latitude": 19.07, "longitude": 72.88}`, and the nearest city is taken. Neither has a default: anything missing or unknown is a 422.
+`POST /api/signup` takes the same fields, with `email` and `password`. At most 20 per hour from one IP address. Older demo users are deleted whenever a new one starts.
 
 ## Location
 
@@ -35,7 +37,22 @@ exact. `DELETE /api/me/location` removes it. Both are optional.
 
 `POST /api/me/restrictions` with `{"allergens": ["peanut"], "diet": "veg"}` adds allergens or a stricter diet, never anything looser.
 The MCP tool `add_restriction` does the same. The answer names what no longer fits: `cart_problems`, and `unsafe_orders` for orders on their way.
-To loosen something, change the profile with `PUT /api/me`.
+
+## Changing the food choice or the city
+
+`PATCH /api/me` changes only what you send: `diet`, `city`, `address`, `budget`, `add_allergens` and `remove_allergens`. A new city clears the address and the
+location. This is what the buttons at the top of the web page use. It can also loosen the food rules, so no MCP tool leads here. `PUT /api/me` replaces the whole profile.
+
+What each city has for each food choice, without allergies, as open restaurants / dishes that this user may order:
+
+| City | Non-veg | Veg | Jain | Eggetarian |
+|---|---|---|---|---|
+| Bengaluru | 18 / 450 | 18 / 358 | 12 / 140 | 18 / 394 |
+| Mumbai | 18 / 450 | 15 / 258 | 8 / 114 | 15 / 283 |
+| Delhi | 18 / 450 | 16 / 308 | 8 / 82 | 16 / 338 |
+| Hyderabad | 19 / 475 | 14 / 245 | 10 / 146 | 14 / 265 |
+| Chennai | 19 / 475 | 15 / 258 | 9 / 130 | 15 / 287 |
+| Pune | 19 / 475 | 19 / 365 | 10 / 113 | 19 / 405 |
 
 ## The usual budget
 

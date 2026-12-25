@@ -4,17 +4,24 @@ import { AnimatePresence, MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { AuthScreen, type FirstScreen } from "@/components/AuthScreen";
 import { CartPanel } from "@/components/CartPanel";
+import { CartQuestion } from "@/components/CartQuestion";
 import { Chat } from "@/components/Chat";
 import { Composer } from "@/components/Composer";
 import { Flights } from "@/components/Flights";
+import { FoodPanel } from "@/components/FoodPanel";
+import { PlacePanel } from "@/components/PlacePanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { Sheet } from "@/components/Sheet";
 import { BottomBar, DemoNote, TopBar } from "@/components/Bars";
 import { Toast } from "@/components/Toast";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
-import { useGenie } from "@/lib/useGenie";
+import { type Panel, useGenie } from "@/lib/useGenie";
 import styles from "./page.module.css";
+
+const TITLES: Record<Panel, string> = {
+  cart: "Your cart", place: "Where are you?", food: "What do you eat?", unfit: "What to do with your cart", profile: "Your profile",
+};
 
 export default function Page() {
   const [user, setUser] = useState<User | null | "checking">("checking");
@@ -43,12 +50,10 @@ export default function Page() {
 /** The app itself. It is the same for everybody; only the note at the top belongs to the demo. */
 function Shop({ user, onLeave }: { user: User; onLeave: (next: FirstScreen) => void }) {
   const genie = useGenie(user, () => onLeave("login"));
-  const [open, setOpen] = useState<"cart" | "profile" | null>(null);
-  const close = () => setOpen(null);
 
   /** The tracking card lives in the chat. This brings it into view. */
   const showOrder = () => {
-    close();
+    genie.closePanel();
     const cards = document.querySelectorAll("[data-order]");
     cards[cards.length - 1]?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
@@ -59,33 +64,32 @@ function Shop({ user, onLeave }: { user: User; onLeave: (next: FirstScreen) => v
     <>
       <div className={styles.app}>
         {user.is_demo && <DemoNote onSignUp={() => onLeave("signup")} />}
-        <TopBar genie={genie} onProfile={() => setOpen("profile")} onOrder={showOrder} />
+        <TopBar genie={genie} onOrder={showOrder} />
         <main className={styles.chat}>
           <Chat genie={genie} />
-          <Composer genie={genie} onEditFood={() => setOpen("profile")} />
+          <Composer genie={genie} />
         </main>
         <aside className={styles.cart} aria-label="Your cart">
           <CartPanel genie={genie} />
         </aside>
-        <BottomBar genie={genie} onCart={() => setOpen("cart")} onOrder={showOrder} />
+        <BottomBar genie={genie} onOrder={showOrder} />
       </div>
 
       <AnimatePresence>
-        {open === "cart" && (
-          <Sheet key="cart" title="Your cart" onClose={close}>
-            <CartPanel genie={genie} onLeave={close} />
+        {genie.panel && (
+          <Sheet key={genie.panel} title={TITLES[genie.panel]} onClose={genie.closePanel}>
+            {genie.panel === "cart" && <CartPanel genie={genie} onLeave={genie.closePanel} />}
+            {genie.panel === "place" && <PlacePanel genie={genie} />}
+            {genie.panel === "food" && <FoodPanel genie={genie} />}
+            {genie.panel === "unfit" && <CartQuestion genie={genie} />}
+            {genie.panel === "profile" && <ProfilePanel genie={genie} onSignOut={() => onLeave("login")} />}
             {toast /* inside the sheet, because an open dialog blocks everything outside it */}
-          </Sheet>
-        )}
-        {open === "profile" && (
-          <Sheet key="profile" title="Your profile" onClose={close}>
-            <ProfilePanel genie={genie} onClose={close} onSignOut={() => onLeave("login")} />
           </Sheet>
         )}
       </AnimatePresence>
 
       <Flights flights={genie.flights} />
-      {open !== "cart" && toast}
+      {!genie.panel && toast}
     </>
   );
 }

@@ -2,8 +2,10 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, computed_field, field_validator
+from pydantic import (AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints, computed_field, field_validator,
+                      model_validator)
 
+from .eta import CITY_CENTRES, find_city
 from .models import AllergenTag, VegType
 from .rules import unknown_allergens
 
@@ -31,6 +33,27 @@ class Profile(BaseModel):
         if not value:
             raise ValueError("city cannot be blank")
         return value
+
+
+def _served_city(value: str) -> str:
+    if (city := find_city(value)) is None:
+        raise ValueError(f"we deliver only in {', '.join(CITY_CENTRES)}")
+    return city
+
+
+ServedCity = Annotated[str, AfterValidator(_served_city)]
+
+
+class ProfileChange(BaseModel):
+    """What is left out stays as it is. Allergens are added and removed one by one, never as a whole list."""
+    model_config = ConfigDict(extra="forbid")
+
+    diet: Diet | None = None
+    city: ServedCity | None = None
+    address: str | None = Field(default=None, max_length=300)
+    budget: int | None = Field(default=None, gt=0, le=100_000)
+    add_allergens: list[NewAllergen] = Field(default_factory=list, max_length=20)
+    remove_allergens: list[NewAllergen] = Field(default_factory=list, max_length=20)
 
 
 class RestrictionRequest(BaseModel):
@@ -66,6 +89,29 @@ class Location(BaseModel):
         return round(value, 3)
 
 
+class NewUser(BaseModel):
+    """The two questions at the start of the web app: what do you eat, and where are you? Neither has a default."""
+    model_config = ConfigDict(extra="forbid")
+
+    diet: Diet
+    allergens: list[NewAllergen] = Field(default_factory=list, max_length=20)
+    city: ServedCity | None = None
+    location: Location | None = None  # instead of the city
+    address: str = Field(default="", max_length=300)
+    budget: int = Field(default=500, gt=0, le=100_000)
+
+    @field_validator("allergens")
+    @classmethod
+    def sort_allergens(cls, values: list[str]) -> list[str]:
+        return sorted(set(values))
+
+    @model_validator(mode="after")
+    def one_place(self):
+        if (self.city is None) == (self.location is None):
+            raise ValueError("send a city or a location")
+        return self
+
+
 class Credentials(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
@@ -78,7 +124,7 @@ class Credentials(BaseModel):
         return value
 
 
-class SignupRequest(Credentials, Profile):
+class SignupRequest(Credentials, NewUser):
     pass
 
 
@@ -102,11 +148,8 @@ class ProfileResponse(Profile):
         return unknown_allergens(self)
 
 
-PresetId = Literal["veg-mumbai", "jain-pune", "nonveg-hyderabad"]
-
-
-class DemoRequest(BaseModel):
-    preset: PresetId
+class ChangedProfile(ProfileResponse):
+    unsafe_orders: list[UnsafeOrder]  # orders on their way with a dish that is no longer allowed
 
 
 class DemoSession(TokenResponse):

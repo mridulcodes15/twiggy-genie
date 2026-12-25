@@ -88,7 +88,7 @@ def stated_allergens(text: str) -> list[str]:
     return [word.lower() for word in words]
 
 
-def _diet_problem(dish: Dish, diet: str) -> str | None:
+def diet_problem(dish: Dish, diet: str) -> str | None:
     if diet == "nonveg":
         return None
     if diet == "eggetarian":
@@ -108,7 +108,7 @@ def _contains(dish: Dish, allergen: str) -> bool:
 
 
 def dish_allowed(dish: Dish, user: User) -> Verdict:
-    problem = _diet_problem(dish, user.diet)
+    problem = diet_problem(dish, user.diet)
     if problem:
         return Verdict(False, f"Not allowed: {problem}.")
 

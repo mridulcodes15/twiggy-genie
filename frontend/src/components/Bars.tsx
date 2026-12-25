@@ -1,5 +1,6 @@
 "use client";
-/** The bar at the top, and on phones the bar at the bottom with the cart and the order. */
+/** The bar at the top with the place and the food choice, each with its own button, and on phones the bar at the bottom with the cart and the order. */
+import { allergenLabel, DIETS } from "@/lib/labels";
 import type { Genie } from "@/lib/useGenie";
 import { CountUp } from "./CountUp";
 import { Icon } from "./Icons";
@@ -26,44 +27,62 @@ const orderText = ({ order }: Genie) => order && SHORT_STATUS[order.status];
 export function DemoNote({ onSignUp }: { onSignUp: () => void }) {
   return (
     <aside className={styles.note} aria-label="About this demo">
-      Demo: orders are simulated, nothing real is delivered.
-      <button onClick={onSignUp}>Create a real account</button>
+      Demo: nothing real is delivered.
+      <button onClick={onSignUp}>Create account</button>
     </aside>
   );
 }
 
-export function TopBar({ genie, onProfile, onOrder }: { genie: Genie; onProfile: () => void; onOrder: () => void }) {
+export function TopBar({ genie, onOrder }: { genie: Genie; onOrder: () => void }) {
+  const { user } = genie;
+  const never = user.allergens.map(allergenLabel);
   const status = orderText(genie);
   return (
     <header className={styles.top}>
       <h1>
         <Logo />
       </h1>
-      <button className={styles.place} onClick={onProfile}>
-        <span className="sr-only">Change where to deliver: </span>
-        <Icon name="pin" size={18} />
-        <span className={styles.city}>{genie.user.city}</span>
-        <span className={styles.address}>{genie.user.address}</span>
-      </button>
+      <div className={styles.choices}>
+        <button className={styles.choice} onClick={() => genie.show("place")}>
+          <Icon name="pin" size={18} />
+          <span className="sr-only">Deliver to </span>
+          <strong>{user.city}</strong>
+          <span className={styles.address}>{user.address}</span>
+          <Icon name="down" size={16} />
+        </button>
+        <button className={styles.choice} onClick={() => genie.show("food")}>
+          <span className="sr-only">Food choice: </span>
+          <strong>{DIETS.find(({ value }) => value === user.diet)!.label}</strong>
+          {never.length > 0 && (
+            <span className={styles.never}>
+              <Icon name="stop" size={14} />
+              <span className="sr-only">never {never.join(", ")}</span>
+              <span className={styles.names} aria-hidden="true">{never.join(", ")}</span>
+              <span className={styles.count} aria-hidden="true">{never.length}</span> {/* on a phone there is no room for the names */}
+            </span>
+          )}
+          <Icon name="down" size={16} />
+        </button>
+      </div>
       {status && (
         <button className={styles.order} onClick={onOrder}>
           <Icon name="scooter" size={20} /> {status}
         </button>
       )}
-      <button className={styles.profile} onClick={onProfile} aria-label="Your profile">
+      <button className={styles.profile} onClick={() => genie.show("profile")} aria-label="Your profile">
         <Icon name="person" />
       </button>
     </header>
   );
 }
 
-export function BottomBar({ genie, onCart, onOrder }: { genie: Genie; onCart: () => void; onOrder: () => void }) {
+export function BottomBar({ genie, onOrder }: { genie: Genie; onOrder: () => void }) {
   const count = genie.cart.items.reduce((sum, line) => sum + line.quantity, 0);
   const cart = usePulse<HTMLButtonElement>(genie.cartPulse, 1.05);
   const status = orderText(genie);
   return (
     <nav className={styles.bottom} aria-label="Cart and order">
-      <button className={count ? styles.cartFull : styles.cartEmpty} onClick={onCart} data-cart-target ref={cart}>
+      <button className={count ? styles.cartFull : styles.cartEmpty} onClick={() => genie.show("cart")} data-cart-target ref={cart}>
         <Icon name="bag" />
         {count ? `${count} ${count === 1 ? "item" : "items"}` : "Cart is empty"}
         {count > 0 && (

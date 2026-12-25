@@ -6,6 +6,7 @@
 |---|---|
 | `message` | What the user wrote, 1 to 1000 letters |
 | `conversation_id` | Make one with `crypto.randomUUID()` when a chat starts, and keep sending it. A new id is a new chat |
+| `confidence` | Only for a spoken message: how sure the browser is about the words, from 0 to 1. Send 0 if it does not say. A "yes" below 0.6 orders and cancels nothing: Genie asks again. Leave it out for typed messages |
 
 ## If the message is refused
 
@@ -15,7 +16,7 @@ The answer is ordinary JSON, `{"detail": "..."}`, with one of these codes. No st
 |---|---|---|
 | 401 | No token, or it has expired | Go to the login screen |
 | 409 | Genie is still busy with the last message | Show `detail`, keep the text in the box |
-| 422 | Empty or too long | Prevent it in the text box |
+| 422 | Empty or too long, or a wrong `confidence` | Prevent it in the text box |
 | 429 | A message limit | Show `detail` as a normal reply from Genie. Cart, order and tracking keep working |
 | 503 | No model key on the server | Show `detail` |
 
@@ -51,8 +52,12 @@ type ChatEvent =
   // The whole cart. Replace the old one.
   | { event: "cart"; data: Cart }
 
-  // The food rules became stricter, because the user said so in the chat. Update the chips.
+  // The food rules became stricter, because the user said so in the chat. Update the food choice at the top.
   | { event: "profile"; data: { diet: string; allergens: string[]; unknown_allergens: string[] } }
+
+  // The wish is outside the food choice, or a message tried to loosen the food rules. Show a button that opens the
+  // food choice. Only the user's own tap may change it: PATCH /api/me.
+  | { event: "food_choice"; data: {} }
 
   // Show the order card with a yes button. The button sends the message "yes".
   | { event: "preview"; data: Preview }

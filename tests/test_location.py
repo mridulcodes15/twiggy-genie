@@ -93,7 +93,7 @@ def test_too_far_away_saves_nothing(client, login):
     me = login()
     before = client.get("/api/me", headers=me).json()
     refused = share(client, me, (26.91, 75.79))
-    assert refused.status_code == 409 and "deliver there yet" in refused.json()["detail"]
+    assert refused.status_code == 422 and "deliver there yet" in refused.json()["detail"]
     assert client.get("/api/me", headers=me).json() == before
 
 

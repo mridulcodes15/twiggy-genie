@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import cart, catalogue, chat, demo, location, orders, restrictions, suggestions
+from . import cart, catalogue, chat, demo, location, orders, profile, restrictions, suggestions
 from .auth import create_token, current_user, hash_password, password_matches
 from .db import get_db
 from .eta import find_city
@@ -34,6 +34,7 @@ app.include_router(cart.router)
 app.include_router(orders.router)
 app.include_router(demo.router)
 app.include_router(location.router)
+app.include_router(profile.router)
 app.include_router(restrictions.router)
 app.include_router(suggestions.router)
 app.include_router(chat.router)
@@ -82,7 +83,7 @@ def signup(body: SignupRequest, db: Session = Depends(get_db)):
     user = User(
         email=body.email.lower(),
         password_hash=hash_password(body.password),
-        **body.model_dump(exclude={"email", "password"}),
+        **profile.first_profile(body),
     )
     db.add(user)
     try:

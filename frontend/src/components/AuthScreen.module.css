@@ -37,6 +37,14 @@
   color: var(--brinjal);
 }
 
+.form h1 small {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-soft);
+  font: 600 17px/1.2 var(--body);
+  letter-spacing: 0;
+}
+
 .form > button {
   min-height: 58px;
   margin-top: 6px;

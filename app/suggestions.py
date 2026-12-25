@@ -12,6 +12,7 @@ SHOWN = 4
 # What the chip says, and the search that Genie will make of it. The first four that find something are shown.
 CANDIDATES = [
     ("Something spicy under ₹400", SearchFilters(spice_min=4, max_price=400)),
+    ("Chicken biryani for two", SearchFilters(dish="chicken biryani")),
     ("Something mild for two", SearchFilters(spice_max=1)),
     ("Lemon rice, please", SearchFilters(dish="lemon rice")),
     ("Paneer for 10 at the office", SearchFilters(dish="paneer")),

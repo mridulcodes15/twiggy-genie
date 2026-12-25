@@ -1,7 +1,7 @@
 "use client";
 /** Dishes to choose from, with their safety marks and an Add button. */
 import { useRef, useState } from "react";
-import { byName, rupees, SPICE_WORDS, splitName } from "@/lib/labels";
+import { byName, DIETS, plainReason, rupees, SPICE_WORDS, splitName } from "@/lib/labels";
 import type { MenuDish, Restaurant, User } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
@@ -10,6 +10,9 @@ import { Marks, Minutes, Spice } from "./Marks";
 import styles from "./Dishes.module.css";
 
 export function DishGrid({ dishes, place, genie }: { dishes: MenuDish[]; place: Restaurant; genie: Genie }) {
+  if (place.city !== genie.user.city) {
+    return <p className={styles.nothing}>{place.name} is in {place.city}, so it can't deliver to {genie.user.city}.</p>;
+  }
   const available = byName(dishes.filter((dish) => dish.allowed));
   const blocked = byName(dishes.filter((dish) => !dish.allowed));
   return (
@@ -35,7 +38,8 @@ export function DishGrid({ dishes, place, genie }: { dishes: MenuDish[]; place: 
 
 /** What the user can't have: one line, and the reasons after a tap. So nobody wonders where a dish went. */
 function Hidden({ blocked, user }: { blocked: MenuDish[][]; user: User }) {
-  const why = user.allergens.length === 0 ? "diet" : user.diet === "nonveg" ? "allergies" : "food rules";
+  const choice = `food choice (${DIETS.find(({ value }) => value === user.diet)!.label})`;
+  const why = user.allergens.length === 0 ? choice : user.diet === "nonveg" ? "allergies" : `${choice} and allergies`;
   return (
     <details className={styles.hidden}>
       <summary>
@@ -46,7 +50,7 @@ function Hidden({ blocked, user }: { blocked: MenuDish[][]; user: User }) {
         {blocked.map(([dish]) => (
           <li key={dish.id}>
             <strong>{dish.name}</strong>
-            <span>{dish.reason}</span>
+            <span>{dish.reason && plainReason(dish.reason)}</span>
           </li>
         ))}
       </ul>

@@ -1,7 +1,7 @@
 "use client";
 /**
  * The order as a paper ticket, exactly as the server previewed it. Nothing is ordered until the user says yes,
- * by pressing the button or by typing "yes". Both send the same message.
+ * by pressing the button, or by typing or saying "yes". All three send the same message.
  */
 import { AnimatePresence, motion } from "motion/react";
 import { rupees } from "@/lib/labels";
@@ -31,8 +31,11 @@ export function PreviewTicket({ item, genie }: Props) {
       <header>
         <h3>{cart.restaurant!.name}</h3>
         <p>
-          <Icon name="home" size={18} /> {preview.delivery_address || preview.delivery_city}
+          <Icon name="home" size={18} /> {preview.delivery_address ? `${preview.delivery_address}, ` : ""}{preview.delivery_city}
         </p>
+        {!preview.delivery_address && status === "open" && (
+          <button className={styles.address} onClick={() => genie.show("place")}>Add your address</button>
+        )}
       </header>
 
       <ul className={styles.lines}>
@@ -65,7 +68,7 @@ export function PreviewTicket({ item, genie }: Props) {
         <>
           {preview.budget_warning && <p className={styles.warning}>{preview.budget_warning}</p>}
           <Buttons genie={genie} yes="Yes, place order" no="Change something" />
-          <p className={styles.hint}>Or just type “yes”.</p>
+          <p className={styles.hint}>Or just {genie.voice.canListen ? "say or type" : "type"} “yes”.</p>
         </>
       )}
       {status === "changed" && <Changed genie={genie} />}
@@ -77,7 +80,7 @@ export function PreviewTicket({ item, genie }: Props) {
 /** The second question of an expensive order. */
 export function BigOrderTicket({ item, genie }: Props) {
   const { preview, status } = item;
-  if (status === "old") return <p className={styles.old}>You changed the order, so this question is gone.</p>;
+  if (status === "old") return <p className={styles.old}>Not ordered. This question is closed.</p>;
   const total = rupees(preview.cart.total);
   return (
     <motion.section className={styles.big} aria-label="Confirm a big order" {...enter}>

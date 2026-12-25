@@ -41,6 +41,8 @@ class ChatRequest(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=1000)]
     # Chosen by the browser, with crypto.randomUUID(). A new id starts a new conversation.
     conversation_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+    # Only for a spoken message: how sure the browser is about the words. 0 if it does not say. It only makes Genie more careful.
+    confidence: Annotated[float, Field(ge=0, le=1)] | None = None
 
 
 def _count_demo_message(db: Session, user: User) -> None:
@@ -107,7 +109,7 @@ async def _run(token: str, body: ChatRequest, user: User, conversation: agent.Co
     try:
         async with open_shop(token) as shop:
             turn = agent.Turn(conversation, user, shop, emit)
-            await turn.run(body.message)
+            await turn.run(body.message, body.confidence)
     except Exception:
         log.exception("A chat turn failed")
         emit("error", {"message": "Something went wrong on my side. Please try again.", "can_retry": True})

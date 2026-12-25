@@ -7,7 +7,8 @@ import type { Genie } from "@/lib/useGenie";
 import { Activity } from "./Activity";
 import { DishGrid, DishSkeletons } from "./Dishes";
 import { OrderCard } from "./OrderCard";
-import { Problem, Refusal, SwitchKitchen } from "./Notices";
+import { FoodButton, Problem, Refusal, SwitchKitchen } from "./Notices";
+import { Places } from "./Places";
 import { StreamedText } from "./StreamedText";
 import { BigOrderTicket, PreviewTicket } from "./Tickets";
 import { Welcome } from "./Welcome";
@@ -26,7 +27,7 @@ export function Chat({ genie }: { genie: Genie }) {
     const last = items.at(-1);
     if (!last) return;
     // Your own message, and cards that need an answer, always come into view.
-    if (["user", "preview", "refusal", "switch", "order"].includes(last.kind)) following.current = true;
+    if (["user", "preview", "refusal", "switch", "order", "places"].includes(last.kind)) following.current = true;
     const row = scroller.current?.querySelector<HTMLElement>("[data-row]:last-child");
     if (following.current && row) scroller.current!.scrollTo({ top: row.offsetTop - ROOM_ABOVE });
   }, [items]);
@@ -71,8 +72,9 @@ const ANNOUNCE_MS = 1000;
 /**
  * Screen readers get each reply once, whole, instead of word by word. They read it when it appears here. Then it goes
  * away again: a hidden copy that stays would show up twice when you copy or search the page.
+ * If Genie reads the reply aloud itself, the screen reader does not get it. Nobody understands two voices at once.
  */
-function Announcer({ genie: { items, busy } }: { genie: Genie }) {
+function Announcer({ genie: { items, busy, voice } }: { genie: Genie }) {
   const reply = items.findLast((item) => item.kind === "reply");
   const [done, setDone] = useState<string | null>(null); // the reply that was read out already
   const id = reply?.id ?? null;
@@ -85,7 +87,7 @@ function Announcer({ genie: { items, busy } }: { genie: Genie }) {
 
   return (
     <p className="sr-only" aria-live="polite">
-      {reply?.kind === "reply" && !busy && done !== id && reply.text}
+      {reply?.kind === "reply" && !busy && voice.phase !== "speaking" && done !== id && reply.text}
     </p>
   );
 }
@@ -104,6 +106,10 @@ function Item({ item, genie }: { item: ChatItem; genie: Genie }) {
       return <DishGrid dishes={item.dishes} place={item.place} genie={genie} />;
     case "refusal":
       return <Refusal dish={item.dish} />;
+    case "food":
+      return <FoodButton genie={genie} />;
+    case "places":
+      return <Places genie={genie} />;
     case "switch":
       return <SwitchKitchen item={item} genie={genie} />;
     case "preview":

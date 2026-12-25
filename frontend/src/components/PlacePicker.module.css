@@ -1,0 +1,56 @@
+.picker {
+  display: grid;
+}
+
+.use {
+  min-height: 56px;
+}
+
+.message:not(:empty) {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: var(--round-small);
+  background: var(--marigold-soft);
+  font-weight: 600;
+}
+
+/* "or pick your city" with a line on both sides */
+.or {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0 14px;
+  color: var(--ink-soft);
+}
+
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dashed #dfcfae;
+}
+
+.cities {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.city {
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--sand);
+  font: 700 19px/1.2 var(--display);
+}
+
+.city:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--brinjal);
+}
+
+.city[aria-pressed="true"] {
+  background: var(--brinjal);
+  box-shadow: none;
+  color: var(--cream);
+}

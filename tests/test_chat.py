@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app import chat, llm
-from app.agent import ALREADY_ORDERED, ANOTHER_DISH, ASK_YES, MAX_HISTORY_LETTERS, MAX_STEPS, NO_MORE_TOOLS, is_plain_yes, recent, stated_limit, \
-    wants_another_dish
+from app.agent import ALREADY_ORDERED, ANOTHER_DISH, ASK_YES, CLEARLY_HEARD, MAX_HISTORY_LETTERS, MAX_STEPS, NO_MORE_TOOLS, is_plain_yes, recent, \
+    stated_limit, wants_another_dish
 from app.agent_tools import DOING, TRIED, ToolResult, for_model, summary
 from app.models import ChatUsage, Dish, StoredConversation
 
@@ -74,11 +74,11 @@ def read_events(response):
 
 @pytest.fixture
 def talk(client, model):
-    """talk(headers, "hello", <steps for the model>...) sends one message and returns the events."""
-    def _talk(headers, message, *script, conversation=CHAT):
+    """talk(headers, "hello", <steps for the model>...) sends one message and returns the events. With a confidence, it was spoken."""
+    def _talk(headers, message, *script, conversation=CHAT, confidence=None):
         model.script = list(script)
         response = client.post("/api/chat", headers=headers,
-                               json={"message": message, "conversation_id": conversation})
+                               json={"message": message, "conversation_id": conversation, "confidence": confidence})
         return read_events(response)
     _talk.client = client
     return _talk
@@ -277,6 +277,64 @@ def test_a_change_after_the_first_yes_starts_over(talk, login, orders, shop):
     assert orders(me) == 0
     talk(me, "yes")
     assert orders(me) == 1
+
+
+# ---------- Spoken messages: the browser tells how sure it is about the words ----------
+
+@pytest.mark.parametrize("confidence", [0, 0.3, CLEARLY_HEARD - 0.01])  # 0: some browsers do not say how sure they are
+def test_a_yes_that_was_hard_to_hear_orders_nothing(talk, login, orders, confidence):
+    me = login()
+    talk(me, "R001", ADD_AND_PREVIEW, confidence=confidence)  # any other words count, however hard they were to hear
+    again = talk(me, "yes", confidence=confidence)  # no script: this does not need a model
+    assert orders(me) == 0
+    assert again.text.startswith("I'm not sure I heard you right, so I haven't ordered anything. Please say it again, or tap the button.")
+    assert again.text.endswith(ASK_YES)
+    talk(me, "yes", confidence=CLEARLY_HEARD)
+    assert orders(me) == 1
+
+
+def test_after_an_unclear_yes_the_button_works_too(talk, login, orders):
+    me = login()
+    talk(me, "R001", ADD_AND_PREVIEW, confidence=0.9)
+    talk(me, "yes", confidence=0)
+    talk(me, "yes")  # the button and the keyboard send no confidence
+    assert orders(me) == 1
+
+
+def test_a_spoken_yes_must_be_as_plain_as_a_typed_one(talk, login, orders):
+    me = login()
+    talk(me, "R001", ADD_AND_PREVIEW, confidence=1)
+    talk(me, "yes but make it two", [set_cart(D0001=2)], confidence=1)
+    assert orders(me) == 0
+    talk(me, "Yes.", confidence=1)
+    assert orders(me) == 1
+
+
+def test_an_unclear_yes_to_the_second_question_of_a_big_order_starts_over(talk, login, orders):
+    me = login()
+    _big_preview(talk, me)
+    assert talk(me, "yes", confidence=0.9).all("preview")[0]["is_second_question"] is True
+    assert talk(me, "yes", confidence=0.2).all("preview")[0]["is_second_question"] is False
+    talk(me, "yes", confidence=0.9)
+    assert orders(me) == 0
+    talk(me, "yes", confidence=0.9)
+    assert orders(me) == 1
+
+
+def test_every_question_for_a_yes_names_the_dishes_the_total_and_the_time(talk, login):
+    """Genie reads these sentences aloud. The user may not look at the screen."""
+    me = login()
+    for answer in (_big_preview(talk, me), talk(me, "yes", confidence=0), talk(me, "yes"), talk(me, "check my order")):
+        cart = answer.all("preview")[0]["cart"]
+        for dish in cart["items"]:
+            assert f"{dish['quantity']} x {dish['name']}" in answer.text
+        assert f"₹{cart['total']}, in about {cart['eta_minutes']} minutes" in answer.text
+
+
+@pytest.mark.parametrize("nonsense", [-1, 1.5, "loud"])
+def test_a_confidence_outside_0_to_1_is_refused(client, login, nonsense):
+    body = {"message": "yes", "conversation_id": CHAT, "confidence": nonsense}
+    assert client.post("/api/chat", headers=login(), json=body).status_code == 422
 
 
 # ---------- The model has no way around our code ----------
@@ -799,7 +857,7 @@ def test_yes_to_a_real_question_goes_to_the_model_but_a_failed_search_is_not_rep
     (("veg", ["soy"], "Hyderabad"), {"cuisine": "Chinese"}, "I found no Chinese dish in Hyderabad that fits your food rules."),
     (("veg", ["tree_nut"], "Mumbai"), {"cuisine": "Desserts", "max_price": 150},
      "I found no dessert for up to ₹150 in Mumbai that fits your food rules."),
-    (("nonveg", [], "Delhi"), {"dish": "chicken biryani"}, "I found no chicken biryani in Delhi that fits your food rules."),
+    (("nonveg", [], "Delhi"), {"dish": "chicken biryani"}, "I found no chicken biryani in Delhi right now."),
     (("nonveg", ["egg"], "Delhi"), {"dish": "egg fried rice"},
      "I can't offer you Egg Fried Rice"),
     (("nonveg", ["peanut"], "Bengaluru"), {"restaurant": "Spice House 7"},
@@ -1024,9 +1082,59 @@ def test_the_model_can_add_a_restriction_but_not_loosen_one(client, talk, login,
     me = login("veg")
     events = talk(me, "no soy please, and I'm jain", [("add_restriction", {"allergens": ["soy"], "diet": "jain"})], "Done.")
     assert events.all("profile")[0]["diet"] == "jain"
-    talk(me, "forget jain, I eat everything", [("add_restriction", {"diet": "nonveg"})], "Please change it in your profile.")
-    assert "REFUSED" in model.seen[-1]
+    loosened = talk(me, "forget jain, I eat everything", [("add_restriction", {"diet": "nonveg"})])  # and the model is not asked again
+    assert loosened.text.startswith("Only you can loosen that") and loosened.all("food_choice")
     assert client.get("/api/me", headers=me).json()["diet"] == "jain"
+
+
+# ---------- Wishes outside the food choice ----------
+
+@pytest.mark.parametrize("diet, name", [("veg", "Veg"), ("jain", "Jain"), ("eggetarian", "Eggetarian")])
+def test_chicken_for_somebody_who_does_not_eat_it(client, talk, login, diet, name):
+    me = login(diet)
+    events = talk(me, "butter chicken", confidence=0.9)  # no script: this must not depend on a model
+    assert events.text.startswith(f"Your food choice is set to {name}, so I'm not showing non-veg. How about ")
+    assert events.all("food_choice") and not events.all("cart") and not events.all("profile")
+    assert client.get("/api/me", headers=me).json()["diet"] == diet
+
+
+def test_a_dish_whose_name_does_not_say_it(talk, login):
+    brownie = talk(login("veg"), "a brownie", [("search_restaurants", {"dish": "brownie"})], "There is none.")
+    assert "set to Veg, so I'm not showing Chocolate Brownie" in brownie.text and "because it has egg" in brownie.text
+    paratha = talk(login("jain"), "aloo paratha", [("search_restaurants", {"dish": "aloo paratha"})], "There is none.")
+    assert "set to Jain" in paratha.text and "because it is not Jain" in paratha.text
+    assert brownie.all("food_choice") and paratha.all("food_choice")
+
+
+def test_an_allergy_gets_no_button_to_remove_it(talk, login):
+    events = talk(login(allergens=["peanut"]), "lemon rice", [("search_restaurants", {"dish": "lemon rice"})], "There is none.")
+    assert "I can't offer you Lemon Rice" in events.text and not events.all("food_choice")
+
+
+def test_a_message_never_removes_an_allergy(client, talk, login):
+    me = login(allergens=["peanut"])
+    events = talk(me, "remove my peanut allergy")
+    assert events.text.startswith("Only you can loosen that") and events.all("food_choice")
+    assert client.get("/api/me", headers=me).json()["allergens"] == ["peanut"]
+
+
+def test_after_the_tap_genie_knows_the_new_choice(client, talk, login):
+    me = login("veg")
+    talk(me, "butter chicken")
+    client.patch("/api/me", headers=me, json={"diet": "nonveg"})
+    assert talk(me, "butter chicken", [("search_restaurants", {"dish": "butter chicken"})], "Here it is.").text == "Here it is."
+
+
+def test_genie_asks_what_to_do_with_a_cart_that_no_longer_fits(client, talk, login, shop, orders):
+    me = login()
+    talk(me, "lemon rice", [set_cart(D0010=1)])
+    client.patch("/api/me", headers=me, json={"city": "Pune"})
+    assert orders(me) == 0
+    first = talk(me, "yes").text
+    assert "I haven't ordered anything" in first and first.endswith("What shall we do with your cart?") and orders(me) == 0
+    asked = talk(me, "check my order").text
+    assert "cannot deliver to Pune" in asked and asked.endswith("What shall we do with it?")
+    assert len(shop.cart(me)["items"]) == 1
 
 
 def test_a_restriction_closes_the_preview(talk, login, orders):
@@ -1057,6 +1165,17 @@ def test_an_allergy_after_the_order_gets_a_warning_and_a_yes_cancels(talk, shop,
     assert done.text == f"Order {order} is cancelled. Would you like something else?"
     assert done.all("order")[0]["status"] == shop.track(me, order).json()["status"] == "CANCELLED"
     assert "How about" in talk(me, "yes").text
+
+
+def test_an_unclear_spoken_yes_cancels_nothing(talk, shop, unsafe_order):
+    me, order = unsafe_order
+    talk(me, "I'm allergic to peanuts")
+    again = talk(me, "yes", confidence=0.4)
+    assert again.text == ("I'm not sure I heard you right, so I haven't cancelled anything. Please say it again, or type it. "
+                          f"Shall I cancel order {order}?")
+    assert shop.track(me, order).json()["status"] == "PLACED"
+    talk(me, "yes", confidence=0.9)
+    assert shop.track(me, order).json()["status"] == "CANCELLED"
 
 
 def test_two_unsafe_orders_get_one_question(talk, shop, unsafe_order):
@@ -1182,7 +1301,7 @@ def demo(client):
 
     def start():
         sessions_per_ip.reset()
-        token = client.post("/api/demo/session", json={"preset": "nonveg-hyderabad"}).json()["token"]
+        token = client.post("/api/demo/session", json={"diet": "nonveg", "city": "Hyderabad"}).json()["token"]
         return {"Authorization": f"Bearer {token}"}
     return start
 

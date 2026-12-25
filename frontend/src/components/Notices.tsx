@@ -1,7 +1,7 @@
 "use client";
 /** Messages with a next step: a dish the server refuses, a cart from another kitchen, and trouble. */
 import { motion } from "motion/react";
-import { splitName } from "@/lib/labels";
+import { plainReason, splitName } from "@/lib/labels";
 import type { ChatItem, MenuDish } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
@@ -26,12 +26,17 @@ export function Refusal({ dish }: { dish: MenuDish }) {
         </span>
         <div>
           <h3>I'm keeping {name} out of your cart</h3>
-          <p>{dish.reason}</p>
+          <p>{dish.reason && plainReason(dish.reason)}</p>
           <Marks dish={dish} />
         </div>
       </motion.div>
     </div>
   );
+}
+
+/** Below Genie's words. Genie cannot loosen the food rules, so this opens the panel where the user can. */
+export function FoodButton({ genie }: { genie: Genie }) {
+  return <button className="button quiet" onClick={() => genie.show("food")}>Change my food choice or allergies</button>;
 }
 
 export function SwitchKitchen({ item, genie }: { item: ChatItem & { kind: "switch" }; genie: Genie }) {
@@ -56,7 +61,7 @@ export function SwitchKitchen({ item, genie }: { item: ChatItem & { kind: "switc
 }
 
 export function Problem({ item, genie }: { item: ChatItem & { kind: "error" }; genie: Genie }) {
-  const { message, retryText } = item;
+  const { message, retryText, confidence } = item;
   return (
     <div className={styles.notice} role="alert">
       <h3>That didn't work</h3>
@@ -67,7 +72,7 @@ export function Problem({ item, genie }: { item: ChatItem & { kind: "error" }; g
             className="button primary" disabled={genie.busy}
             onClick={() => {
               genie.dismiss(item.id);
-              genie.send(retryText);
+              genie.send(retryText, confidence); // a spoken "yes" that was hard to hear stays one
             }}
           >
             Try again

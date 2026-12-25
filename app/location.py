@@ -2,13 +2,14 @@
 
 It never decides where an order goes: that is the address in the profile (see orders.py).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from .auth import current_user
 from .db import get_db
-from .eta import find_city, nearest_city
+from .eta import find_city
 from .models import User
+from .profile import city_at
 from .schemas import Location, ProfileResponse
 
 router = APIRouter(prefix="/api/me/location", tags=["profile"])
@@ -17,9 +18,7 @@ router = APIRouter(prefix="/api/me/location", tags=["profile"])
 @router.put("", response_model=ProfileResponse)
 def set_location(body: Location, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Saves the location and picks the nearest city. Nothing is saved if we do not deliver there."""
-    city = nearest_city(body.latitude, body.longitude)
-    if city is None:
-        raise HTTPException(409, "We don't deliver there yet. Please pick one of our cities.")
+    city = city_at(body)
     if city != find_city(user.city):
         user.city = city
         user.address = ""  # a street in the old city would send the food to the wrong place

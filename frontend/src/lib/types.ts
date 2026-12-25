@@ -7,6 +7,12 @@ export type Location = { latitude: number; longitude: number };
 /** What a user can edit. */
 export type Profile = { diet: Diet; allergens: string[]; city: string; address: string; budget: number };
 
+/** One change by a tap. What is left out stays as it is. */
+export type ProfileChange = Partial<Omit<Profile, "allergens">> & { add_allergens?: string[]; remove_allergens?: string[] };
+
+/** The two questions at the start: what do you eat, and where are you? */
+export type Answers = { diet: Diet; allergens: string[] } & ({ city: string } | { location: Location });
+
 export type User = Profile & {
   id: number;
   email: string | null;
@@ -15,6 +21,9 @@ export type User = Profile & {
   is_demo: boolean;
   unknown_allergens: string[]; // our data can't check these, so the server refuses every dish
 };
+
+/** An order on its way with a dish that the user has just ruled out. */
+export type UnsafeOrder = { order_id: number; problem: string; can_cancel: boolean };
 
 export type Restaurant = { id: string; name: string; city: string; cuisine: string; rating: number; is_open: boolean };
 
@@ -98,6 +107,7 @@ export type ChatEvent =
   | { event: "preview"; data: Preview }
   | { event: "order"; data: Order }
   | { event: "profile"; data: Pick<User, "diet" | "allergens" | "unknown_allergens"> }
+  | { event: "food_choice"; data: object } // only the user's tap can change it, so show the button
   | { event: "error"; data: { message: string; can_retry: boolean } }
   | { event: "done"; data: { tool_calls: number; input_tokens: number; output_tokens: number } };
 
@@ -124,10 +134,12 @@ export type ChatItem = { id: string } & (
   | { kind: "loading" } // skeleton shapes where dishes are about to appear
   | { kind: "dishes"; place: Restaurant; dishes: MenuDish[] }
   | { kind: "refusal"; dish: MenuDish }
+  | { kind: "food" } // the button to change the food choice
+  | { kind: "places" } // the restaurants, for the current place and food choice
   | { kind: "switch"; dish: MenuDish; place: Restaurant } // the cart is from another kitchen
   | { kind: "preview"; status: TicketStatus; preview: Preview }
   | { kind: "order"; order: Order }
-  | { kind: "error"; message: string; retryText: string | null }
+  | { kind: "error"; message: string; retryText: string | null; confidence?: number } // confidence: it was spoken
 );
 
 /** Like Omit, but it keeps the separate kinds of a union apart. */

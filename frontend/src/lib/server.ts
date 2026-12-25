@@ -82,13 +82,12 @@ export const serverApi: Api = {
       return null;
     }
   },
-  startDemo: (preset) => enter("/api/demo/session", { preset }),
+  startDemo: (answers) => enter("/api/demo/session", answers),
   login: (email, password) => enter("/api/login", { email, password }),
-  signUp: (email, password, profile) => enter("/api/signup", { email, password, ...profile }),
+  signUp: (email, password, answers) => enter("/api/signup", { email, password, ...answers }),
   signOut: () => sessionStorage.removeItem(TOKEN),
 
-  saveProfile: ({ diet, allergens, city, address, budget }) =>
-    call("PUT", "/api/me", { diet, allergens, city, address, budget }),
+  changeProfile: (change) => call("PATCH", "/api/me", change),
   shareLocation: (location) => call("PUT", "/api/me/location", location),
   removeLocation: () => call("DELETE", "/api/me/location"),
 
@@ -104,7 +103,7 @@ export const serverApi: Api = {
   order: (id) => call("GET", `/api/orders/${id}`),
   cancelOrder: (id) => call("POST", `/api/orders/${id}/cancel`),
 
-  async chat(message, conversation_id, onEvent) {
-    await readEvents(await send("POST", "/api/chat", { message, conversation_id }), onEvent);
+  async chat(message, conversation_id, onEvent, confidence) {
+    await readEvents(await send("POST", "/api/chat", { message, conversation_id, confidence }), onEvent);
   },
 };

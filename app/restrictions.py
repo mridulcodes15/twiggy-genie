@@ -1,7 +1,7 @@
 """Making the food rules stricter, from a chat or by any AI assistant. Never looser.
 
 Whoever talks to an assistant could be tricked, and so could the assistant. So the worst this can do is hide dishes.
-Making the rules looser needs a person in the profile page (PUT /api/me).
+Making the rules looser needs a person who taps in the web app: see profile.py.
 """
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -18,6 +18,16 @@ from .schemas import Diet, RestrictionRequest, RestrictionResponse
 DIETS: list[Diet] = ["nonveg", "eggetarian", "veg", "jain"]
 
 
+def with_added(allergens: list[str], words: list[str]) -> list[str]:
+    """The list with these words added. "eggs" is saved as "egg", the name that the web page ticks. A word that we cannot
+    check is kept as it is."""
+    new = set()
+    for word in words:
+        if not already_covered(word, allergens):
+            new |= checked_allergens([word]) or {word}
+    return sorted({*allergens, *new})
+
+
 def add_restriction(db: Session, user: User, wanted: RestrictionRequest) -> RestrictionResponse:
     lock_user(db, user)
     if wanted.diet:
@@ -25,12 +35,7 @@ def add_restriction(db: Session, user: User, wanted: RestrictionRequest) -> Rest
             raise HTTPException(403, f"Not allowed: this can only make the food rules stricter, and {wanted.diet} is looser "
                                      f"than {user.diet}. The user can change it in their profile.")
         user.diet = wanted.diet
-    # "eggs" is saved as "egg", the name that the profile page ticks. A word that we cannot check is kept as it is.
-    new = set()
-    for word in wanted.allergens:
-        if not already_covered(word, user.allergens):
-            new |= checked_allergens([word]) or {word}
-    user.allergens = sorted({*user.allergens, *new})
+    user.allergens = with_added(user.allergens, wanted.allergens)
     db.commit()
     return RestrictionResponse(diet=user.diet, allergens=user.allergens, unknown_allergens=unknown_allergens(user),
                                cart_problems=view_cart(db, user).problems, unsafe_orders=unsafe_orders(db, user))

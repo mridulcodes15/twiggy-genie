@@ -15,8 +15,10 @@ More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](
 
 ## If you have 10 minutes
 
-1. **Chat (3 min).** Open the web page and press **Try the demo**. Type `something spicy under 400`, then `swap it for something less spicy`, then `yes`.
+1. **Chat (3 min).** Open the web page and press **Try the demo**. Say what you eat and where you are: every city works with every food choice. Type `something spicy under 400`, then `swap it for something less spicy`, then `yes`.
    Then type `I'm allergic to milk`: from now on nothing with dairy gets into the cart. If the order on its way has dairy, Genie says so and offers to cancel it.
+   Both answers stay at the top of the page. One tap changes one of them, and never the other.
+   In Chrome, Edge or Safari you can also [say it](#order-by-voice): tap the microphone.
 2. **MCP (3 min).** [Get a token](#get-a-test-token) and [connect MCP Inspector](#connect-mcp-inspector). Try `place_order` with an invented id: it is refused.
 3. **Results (2 min).** [Below](#eval-results).
 4. **Design (2 min).** In ARCHITECTURE.md: the order flow, and what is enforced in code.
@@ -31,7 +33,7 @@ Code judges the final cart and order against the raw dataset, not what the model
 After two fixes, the latest try of every request passes: 40 of 40. **That second number mixes two versions of the code.** 15 requests ran on the fixed version:
 the 10 that had failed, and 5 others as a check. The other 25 results are still from the first run, because the free quota did not allow all 40 again.
 The code in this repository is newer than both runs. Since then, Genie warns when a new allergy makes an order on its way unsafe, understands "within my budget", and no longer swaps
-a dish for the same one in another size. None of this runs for these 40 requests: they come from new users without a cart or an order, and none speaks of a new allergy, of "my budget"
+a dish for the same one in another size. Voice is new too. None of this runs for these 40 requests: they come from new users without a cart or an order, are typed, and none speaks of a new allergy, of "my budget"
 or of a swap. So they were not repeated.
 
 **Neither number is a test on unseen requests.** The 40 requests are only 13 different sentences, with different profiles. We knew them while building Genie, the instructions to the
@@ -60,6 +62,27 @@ model use some of the same words as examples ("make it two", "something nice"), 
 Run it yourself, with a key in `.env`: `.venv\Scripts\python -m evals.run`. It keeps finished requests, so in a fresh clone there is nothing left to do:
 move `evals/results/real.jsonl` away to start from zero. With `--practice` it needs no key, but the keyword matcher fails many requests, because it is no language model.
 [All options](docs/reference.md#options-of-the-evals).
+
+## Order by voice
+
+1. Open the web page and tap the **microphone** in the chat box. The first time, the browser asks whether it may use it.
+2. Say "something spicy under four hundred". Your words appear while you speak. When you stop, they are sent. The cross stops without sending and lets you correct the words.
+3. Genie answers aloud, with the dishes, the total and the time. The loudspeaker button above the box mutes it. So does typing, or tapping the microphone.
+4. Tap the microphone again and just say "yes". Nothing more: "yes, place the order" gets the question once more, as in the typed chat.
+
+A spoken message is an ordinary chat message with the same rules. There is one more: if the browser was not sure that it heard "yes", nothing is ordered and Genie asks again.
+Answers to typed messages are never read aloud.
+
+| Browser | Microphone |
+|---|---|
+| Chrome (computer, Android), Edge | Yes |
+| Safari (Mac, iPhone) | Yes. With iOS 27 see the [known limits](#known-limits) |
+| Firefox on a computer, from version 160 | Yes, according to Mozilla. It first downloads a language file. We don't know whether it accepts Indian English; if not, Genie asks for US English |
+| Firefox on Android, and others without speech recognition | No button. Typing works as always |
+| Brave | The button is there, but Brave blocks the speech service. Genie says so |
+
+This table comes from the browsers' documentation and bug lists of December 2026. **We tested with a pretend speech engine, not yet with real voices in each browser.**
+The microphone needs https or `localhost`. What happens to the sound: see [Privacy](#privacy).
 
 ## Get a test token
 
@@ -148,7 +171,7 @@ The API docs are at http://127.0.0.1:8000/docs, the MCP server at http://127.0.0
 `GENIE_FAKE_MODEL=1`. [All settings](docs/reference.md#settings).
 
 **Tests:** `.venv\Scripts\python -m pytest` (macOS and Linux: `.venv/bin/python -m pytest`). They use a temporary database and take about two minutes. With `--postgres` they run
-on the database in `TEST_DATABASE_URL`.
+on the database in `TEST_DATABASE_URL`. The voice code has its own tests, with a pretend speech engine: `npm --prefix frontend test`.
 
 ## Known limits
 
@@ -160,6 +183,9 @@ on the database in `TEST_DATABASE_URL`.
 - **Delivery time differs from the dataset's rule.** The rule is cooking time plus travel time to the user's address. Our travel time is measured to the location that the user shared, or
   to the city centre if they shared none. The typed address does not count: to find it on a map, we would have to send it to another company. The rest is an estimate too: the
   straight-line distance times 1.3, at 25 km/h.
+- **Voice depends on the browser.** How sure it says it is differs from browser to browser. Ours is one limit for all (0.6), chosen without real recordings. If a browser never says how
+  sure it is, a spoken "yes" always gets a second question; the button and typing work. On iPhones with iOS 27, a [bug in Safari](https://bugs.webkit.org/show_bug.cgi?id=321436) can make
+  the second recording deaf, mostly when Genie is muted. Then Genie says that it heard nothing; wait a minute, or type.
 - **A misspelled dish name finds nothing** in the search tool. In the chat it depends on whether the model corrects it.
 - **The limits per IP address** are counted in memory, and each copy of the server counts for itself.
 - **No change of tables.** The seed command creates tables but never changes one. There is no migration tool yet.
@@ -172,6 +198,9 @@ on the database in `TEST_DATABASE_URL`.
     [terms](https://ai.google.dev/gemini-api/terms#unpaid-services).
   - Groq says that it keeps no chat text by default, but may log it for up to 30 days to look into errors or abuse: [its data page](https://console.groq.com/docs/your-data).
   - So please type nothing private. Ordering over MCP or with the buttons sends nothing to these providers from us.
+- **Your browser may send your voice to its own speech service.** Chrome, for example, normally uses an online service of Google. That is between you and the browser: our page and our
+  server never get the sound, only the words and a number that says how sure the browser is. We don't save that number. Firefox listens on the device. To read an answer aloud, we choose a
+  voice on your device if there is one in the right English. An online voice would send the text of the answer to the company that made it. Without a tap on the microphone, none of this happens.
 - **Location is optional.** The browser asks only after a tap on **Use my location**. The page rounds it to about 100 metres before sending it, and the server saves only that, to
   pick the city and estimate the delivery time. We send it to nobody else. **Remove my location** deletes it at once.
 - **What we keep.** Profile, orders and conversations are in a Neon database in Singapore. Passwords and tokens are saved only as hashes. Demo users are deleted with all their data

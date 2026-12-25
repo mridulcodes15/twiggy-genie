@@ -837,3 +837,66 @@ Considered: refusing a cart with the same dish. We tried it: the model asked for
 Also: one more rule in the prompt (it already says what a swap is). Limit: the words are recognised by patterns, in English.
 
 **152. Every test file also runs on its own.** `pytest tests/test_mcp.py` alone failed, because only the tests of the web API created the tables. Both now use one fixture, `database`.
+
+**153. Voice uses the speech engine that is built into the browser.** No new key, no cost, no new package, and our server never gets any sound. Language: Indian English; if the browser refuses
+it, US English. Without speech recognition there is no microphone button, and typing is as before.
+Considered: a speech model such as Whisper at Groq (sound would go through our server, and it would use up the free quota); a package around the browser's API (we need few lines of it).
+Limit: the browsers differ, and Chrome sends the sound to an online service. Both are in the README.
+
+**154. A spoken yes that was hard to hear orders nothing.** The browser says how sure it is, and the page sends that as `confidence`. If a plain yes is below 0.6, Genie makes a new preview
+and asks again. That also holds for the yes that cancels an order. An unknown confidence counts as 0. For a big order both questions start again.
+Why on the server: it is the place that decides about every other yes. The rule for a plain yes itself has not changed.
+Considered: only a rule in the page (a second place that decides about orders); no spoken yes at all (then ordering by voice is not possible); asking again for every unclear message
+(nothing else that is spoken can order, so a wrong dish is seen, and heard, in the preview).
+Limit: 0.6 is our guess, not tuned with real voices, and each browser has its own scale. Too high means one more question, never a wrong order. A wrong word that the browser is sure about cannot be noticed.
+
+**155. Genie never listens and speaks at the same time.** The microphone opens only after a tap. The tap first stops Genie's voice, and then waits 0.3 seconds, because a loudspeaker stops a
+little late. Genie also leaves out "Say yes and it's on its way" when it reads aloud, so an echo could not contain the word that orders.
+Considered: a microphone that stays open during the conversation (it would hear Genie, the television and other people).
+
+**156. The browser decides when a sentence is over.** One tap is one message, sent when the user stops speaking. Our own limits (10 seconds without a word, 4 without a new one) are only for browsers
+that never finish. Reason: short limits cut people off, and iPhones with iOS 27 can go deaf after a recording that was cut short.
+Considered: holding the button while speaking (hard with a keyboard, and for people who cannot hold it); sending only after another tap (one more step for each message).
+
+**157. Only answers to spoken messages are read aloud, after the answer is complete.** During the answer a model can start again (`text_reset`), and spoken words cannot be taken back.
+Mute, typing, any button that sends a message, opening the cart or profile, and leaving the page all stop the voice. The first ones stop listening too: a panel would hide that the microphone is open.
+The browser remembers mute. A screen reader does not get the answers that Genie reads itself.
+
+**158. The second question for a big order names the dishes, the total and the time too.** Before, it named only the total. Somebody who only listens needs all of it before each yes.
+
+**159. No header for the microphone.** Browsers allow it to the page itself unless a `Permissions-Policy` forbids it. We send none, and the live sites sent none on 25 December 2026. A test fails if
+somebody adds one that blocks the microphone.
+
+**160. The voice code is tested with Node's own test runner** and a pretend speech engine that fails a test if the microphone opens while Genie speaks. No new package.
+Considered: Vitest or Jest (many packages for one file); a real browser with recorded sound (slow, and it needs the online speech service).
+
+**161. Food choice and place are two separate things.** This replaces the three demo cards, which tied a diet to a city: choosing Non-veg put you in Hyderabad. The demo now asks two questions,
+"What do you eat?" and "Where are you?", and the sign-up asks the same two. Nothing is preselected or guessed. A test starts the demo for all 24 combinations and places an order in each.
+A new user sends a city or a location, never both. The server checks both answers. `POST /api/eval/token` and `PUT /api/me` stay as they are, because the graders use them.
+Considered: keeping the cards as a shortcut next to the questions (they would keep the wrong idea alive); a guess from the IP address (wrong too often, and it needs another service).
+Limit: the usual budget starts at ₹500 for everybody, and can be changed in the profile.
+
+**162. A change names only what changes.** `PATCH /api/me` takes a diet, or a city, or single allergens to add or remove. Why: with the whole profile, a page that is a little behind
+could bring back an old city, or remove an allergy that Genie had saved a moment ago. A new city also clears the address and the location, because they belong to the old city.
+Considered: `PUT /api/me` with the whole profile, as before.
+
+**163. Only a tap makes the food rules looser.** The chat and the MCP tools can only make them stricter, as before. If a message or the model tries, our code answers: only you can loosen that, and
+a button opens the food choice. A tap counts at once, without "Save". Removing an allergy shows "Undo", because one slip of the finger is enough.
+Considered: a question "are you sure?" (one more step for every change); keeping "Save" (two taps, and easy to forget).
+Limit: a tap is a call to our API with the user's token. Somebody who gives that token to a program of their own gives it this right too.
+
+**164. Chicken with the food choice Veg gets a fixed answer, without a model.** "Your food choice is set to Veg, so I'm not showing non-veg." Then come dishes that fit, and the button. Before, the answer depended on
+the model, and "I found no butter chicken in Mumbai" sounded as if Mumbai had none. Our code looks for words such as chicken, mutton, fish and egg, and leaves out "no chicken", "egg-free" and "allergic to egg".
+If the name says nothing, as with a brownie with egg, the search finds it, and the answer has the same form. A refusal because of an allergy gets no button to remove the allergy.
+Considered: only a rule in the prompt. Limit: the words are English, with a few Hindi ones. Any other word goes to the model, and the dishes stay blocked in any case.
+
+**165. A cart that no longer fits is a question, not a clean-up.** After a change, a panel names each dish and the reason, and offers three answers: take out what does not fit, go back to the
+earlier city or food choice, or decide later. Until then the server refuses the order, as before. After a new allergy there is no "go back", so nobody removes an allergy just to save a cart.
+Considered: taking the dishes out and offering "Undo" (the user asked for no silent changes); asking before the change (then the change itself would no longer be one tap).
+
+**166. The page follows a change at once.** The restaurants, the suggestions and the menus that are already in the chat are loaded again. A menu from another city says that it can't deliver here.
+In a running chat, the restaurants for the new choice appear at the end. The food rules moved from the message box to the top, next to the place.
+If an order that is already on its way no longer fits, the page says so at once, and shows its card with the cancel button. Genie does the same for "I'm allergic to milk" (146).
+
+**167. Small things that a user of delivery apps would miss.** All open restaurants instead of four; a "Restaurants" button during the chat, because the list was gone after the first message; "Chicken biryani for two"
+for people who eat meat, who got only veg ideas; "Add your address" on the order card, which showed only a city; an allergy that was typed but not added counts anyway; the budget is no longer a question at the sign-up.

@@ -195,7 +195,7 @@ def slow_turn(monkeypatch):
 
     from app import agent, llm
 
-    async def turn(self, message):
+    async def turn(self, message, confidence=None):
         self.emit("text", {"text": "one"})
         await asyncio.sleep(1)
         self.emit("text", {"text": "two"})

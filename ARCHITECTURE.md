@@ -130,6 +130,12 @@ costs one more message and no money (93).
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also within a turn. A model that failed rests for a while. If
 all of them rest, Genie waits for up to 30 seconds, and only then apologises (75, 89).
 
+## Speaking with Genie
+
+The browser turns speech into text and text into speech (153). `frontend/src/lib/voice.ts` uses both, and never at the same time, so Genie does not hear itself (155).
+What was heard goes to `POST /api/chat` like a typed message, plus `confidence`: how sure the browser is, from 0 to 1. The rules for a plain yes are the same. A plain yes below 0.6, or of
+unknown confidence, orders and cancels nothing: Genie shows a new preview and asks again (154). A client can lie about this number, but only about its own user's order.
+
 ## Enforced in code, or only asked in the prompt
 
 **Enforced in code.** These hold for Genie, for the web page and for every other MCP client, whatever a model says:
@@ -146,7 +152,7 @@ all of them rest, Genie waits for up to 30 seconds, and only then apologises (75
 | Each cart and order belongs to one user | The user comes only from the token. Other people's ids look like they do not exist (25, 31) |
 | The address does not come from a chat | No tool has an input for it (26) |
 
-**Enforced in code, for Genie only:** a plain yes before every order (76, 77), a price limit like "under ₹400" or "within my budget" read from the user's own message (94, 150), clear sentences like "allergic to
+**Enforced in code, for Genie only:** a plain yes before every order (76, 77), a second question after a spoken yes that was hard to hear (154), a price limit like "under ₹400" or "within my budget" read from the user's own message (94, 150), clear sentences like "allergic to
 peanuts" found without the model (104), the words after an empty search (139), and no cancelled order unless the user wrote "cancel" or said yes to that question (147).
 
 **Only asked in the prompt.** No code guarantees these:
@@ -198,6 +204,8 @@ our search, ranking, radius or delivery times (142). Results: [README](README.md
 | `app/catalogue.py` | Search and menus |
 | `app/suggestions.py` | What to tap in an empty chat, if it finds something for this user |
 | `app/cart.py` | Cart, and the per-user lock |
+| `app/profile.py` | The two answers of a new user, and later changes by the user's own tap. The only place that can loosen the rules, next to `PUT /api/me` |
+| `app/food_choice.py` | Genie's words for a wish outside the food choice, and for a message that tries to loosen it |
 | `app/location.py` | The user's optional location |
 | `app/demo.py`, `app/limits.py` | Demo sessions, their cleanup, and the limit per IP address |
 | `app/orders.py` | Preview, place, track, cancel |

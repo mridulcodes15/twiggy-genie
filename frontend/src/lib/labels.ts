@@ -1,5 +1,5 @@
 /** Words and numbers as people read them. Nothing here decides what somebody may eat: the server does. */
-import type { Diet, MenuDish } from "./types";
+import type { Cart, Diet, MenuDish } from "./types";
 
 // Made once and shared: building a formatter is slow, and a counting total asks for one on every frame.
 const indianNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
@@ -22,12 +22,26 @@ export const ALLERGENS = [
 ];
 export const allergenLabel = (tag: string) => ALLERGENS.find((a) => a.tag === tag)?.label ?? tag;
 
+/** The labels are the same as in app/food_choice.py. */
 export const DIETS: { value: Diet; label: string; hint: string }[] = [
+  { value: "nonveg", label: "Non-veg", hint: "Everything, meat and fish too" },
   { value: "veg", label: "Veg", hint: "No meat, no egg" },
-  { value: "jain", label: "Jain", hint: "No onion, garlic, roots" },
-  { value: "eggetarian", label: "Egg is fine", hint: "Veg, plus egg" },
-  { value: "nonveg", label: "Everything", hint: "Meat and fish too" },
+  { value: "jain", label: "Jain", hint: "No onion, garlic or roots" },
+  { value: "eggetarian", label: "Eggetarian", hint: "Veg, plus egg" },
 ];
+
+/** "Not allowed: it contains peanut." The place on the page says already that it is not allowed. */
+export function plainReason(reason: string): string {
+  const text = reason.replace("Not allowed: ", "");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** What the server says is wrong with the cart: with single dishes, or with the whole cart, such as a closed restaurant. */
+export function cartTrouble({ items, problems }: Cart) {
+  const unfit = items.filter((line) => line.problem);
+  const general = problems.filter((text) => !unfit.some((line) => text.includes(line.problem!)));
+  return { unfit, general, nothingFits: general.length > 0 || unfit.length === items.length };
+}
 
 export const LONG_WAIT = 60; // minutes. Genie uses the same number: see app/agent.py
 

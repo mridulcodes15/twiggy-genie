@@ -1,4 +1,4 @@
-"""Demo sessions: the presets, the 24 hours, the cleanup and the limit."""
+"""Demo sessions: the two questions, the 24 hours, the cleanup and the limit."""
 import pytest
 from sqlalchemy import func, select
 
@@ -15,28 +15,42 @@ def fresh_limit():
     sessions_per_ip.reset()
 
 
-def start(client, preset="veg-mumbai", **headers):
-    return client.post("/api/demo/session", json={"preset": preset}, headers=headers)
+VEG_MUMBAI = {"diet": "veg", "city": "Mumbai"}
 
 
-def demo_user(client, preset="veg-mumbai"):
-    return {"Authorization": f"Bearer {start(client, preset).json()['token']}"}
+def start(client, answers=VEG_MUMBAI, **headers):
+    return client.post("/api/demo/session", json=answers, headers=headers)
 
 
-@pytest.mark.parametrize("preset, diet, allergens, city, budget", [
-    ("veg-mumbai", "veg", ["peanut"], "Mumbai", 500),
-    ("jain-pune", "jain", [], "Pune", 400),
-    ("nonveg-hyderabad", "nonveg", [], "Hyderabad", 600),
-])
-def test_presets(client, preset, diet, allergens, city, budget):
-    me = client.get("/api/me", headers=demo_user(client, preset)).json()
-    assert (me["diet"], me["allergens"], me["city"], me["budget"]) == (diet, allergens, city, budget)
-    assert me["is_demo"] is True and me["address"] and me["latitude"] is None
+def demo_user(client, answers=VEG_MUMBAI):
+    return {"Authorization": f"Bearer {start(client, answers).json()['token']}"}
 
 
-def test_unknown_preset(client):
-    assert start(client, "admin").status_code == 422
-    assert client.post("/api/demo/session", json={}).status_code == 422
+def test_the_answers_become_the_profile(client):
+    me = client.get("/api/me", headers=demo_user(client, {"diet": "jain", "allergens": ["peanut"], "city": "Chennai"})).json()
+    assert (me["diet"], me["allergens"], me["city"], me["is_demo"]) == ("jain", ["peanut"], "Chennai", True)
+
+
+def test_the_location_picks_the_city_and_nothing_else(client):
+    location = {"latitude": 28.6139123, "longitude": 77.2090456}
+    me = client.get("/api/me", headers=demo_user(client, {"diet": "nonveg", "location": location})).json()
+    assert (me["city"], me["latitude"], me["longitude"], me["diet"]) == ("Delhi", 28.614, 77.209, "nonveg")
+
+
+@pytest.mark.parametrize("answers", [
+    {}, {"preset": "veg-mumbai"}, {"diet": "veg"}, {"city": "Pune"},  # nothing is guessed
+    {"diet": "vegan", "city": "Pune"}, {"diet": "veg", "city": "Jaipur"}, {"diet": "veg", "city": ""},
+    {"diet": "veg", "city": "Pune", "location": {"latitude": 18.5, "longitude": 73.8}},  # which one?
+    {"diet": "veg", "location": {"latitude": 18.5}}])
+def test_missing_or_wrong_answers_are_refused(client, answers):
+    assert start(client, answers).status_code == 422
+
+
+def test_a_place_outside_our_cities_does_not_use_up_a_demo(client):
+    for _ in range(25):
+        refused = start(client, {"diet": "veg", "location": {"latitude": 26.91, "longitude": 75.79}})  # Jaipur
+        assert refused.status_code == 422 and "Please pick one of our cities" in refused.json()["detail"]
+    assert start(client).status_code == 201
 
 
 def test_each_session_is_a_new_user(client):
@@ -61,7 +75,7 @@ def test_a_demo_user_can_order_like_anybody_else(client, shop):
     menu = client.get("/api/restaurants", headers=me).json()["restaurants"][0]
     dishes = client.get(f"/api/restaurants/{menu['id']}/menu", headers=me).json()["dishes"]
     order = shop.order(me, next(d["id"] for d in dishes if d["allowed"]))
-    assert order["status"] == "PLACED" and order["delivery_address"] == "Demo address, Bandra West"
+    assert order["status"] == "PLACED" and order["delivery_city"] == "Mumbai"
 
 
 def rows(user_id):

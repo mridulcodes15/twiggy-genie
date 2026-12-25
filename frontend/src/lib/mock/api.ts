@@ -5,7 +5,7 @@
 import type { Api } from "../api";
 import { EMPTY_CART } from "../labels";
 import { ApiError } from "../server";
-import { ORDER_STEPS, type Cart, type ChatEvent, type MenuDish, type Order, type Restaurant, type User } from "../types";
+import { ORDER_STEPS, type Answers, type Cart, type ChatEvent, type MenuDish, type Order, type Restaurant, type User } from "../types";
 import { MENUS, PLACES, USER } from "./data";
 
 const ORDER_STEP_MS = 4000;
@@ -64,11 +64,16 @@ async function answer(message: string, emit: Emit) {
     await wait(600);
     await emit({ event: "tool_end", data: { id, tool, ok, summary, details: { input, output } } });
   }
+  /** The order in one sentence, as the real server writes it. */
+  const inWords = () => {
+    const dishes = cart.items.map((item) => `${item.quantity} x ${item.name}`).join(", ");
+    return `${dishes} from ${cart.restaurant!.name}: ₹${cart.total}, in about ${cart.eta_minutes} minutes.`;
+  };
   async function ask() {
     preview = "first";
     await tool("preview_order", "Working out the total", "Previewed your order", {}, { total: cart.total });
     await showPreview(false);
-    await say(`${cart.items[0].name} from ${cart.restaurant!.name}. Shall I place this order? Say yes and it's on its way.`);
+    await say(`${inWords()} Shall I place this order? Say yes and it's on its way.`);
   }
   const showPreview = (is_second_question: boolean) =>
     emit({
@@ -95,7 +100,7 @@ async function answer(message: string, emit: Emit) {
       await tool("place_order", "Sending your order", "Held back a big order until your second yes", {}, { placed: false });
       preview = "second";
       await showPreview(true);
-      return say("That's a big one. Nothing is ordered yet. Are you sure? Say yes once more.");
+      return say(`That's a big one. Nothing is ordered yet. ${inWords()} Are you sure? Say yes once more.`);
     }
     const { restaurant, total } = cart;
     order = { id: 1024, status: "PLACED", restaurant_name: restaurant.name, items: cart.items, total, minutes_left: cart.eta_minutes!, can_cancel: true, placedAt: Date.now() };
@@ -126,23 +131,30 @@ async function answer(message: string, emit: Emit) {
   await say("I didn't quite get that. Name a dish or a mood, like “something spicy”.");
 }
 
+const start = ({ diet, allergens, ...place }: Answers): User =>
+  (user = { ...USER, diet, allergens, city: "city" in place ? place.city : "Pune", address: "" });
+
 export const mockApi: Api = {
   resume: async () => null,
-  startDemo: async () => user,
+  startDemo: async (answers) => start(answers),
   login: async () => user,
-  signUp: async () => user,
+  signUp: async (_email, _password, answers) => start(answers),
   signOut() {
     user = USER;
     cart = EMPTY_CART;
     order = null;
     preview = "none";
   },
-  saveProfile: async (profile) => (user = { ...user, ...profile }),
+  async changeProfile({ add_allergens = [], remove_allergens = [], ...change }) {
+    const allergens = user.allergens.filter((word) => !remove_allergens.includes(word));
+    user = { ...user, ...change, allergens: [...allergens, ...add_allergens] };
+    return { ...user, unsafe_orders: [] };
+  },
   shareLocation: async (location) => (user = { ...user, ...location }),
   removeLocation: async () => (user = { ...user, latitude: null, longitude: null }),
 
   openPlaces: async () => ({
-    restaurants: PLACES.map((place) => ({ ...place, eta_minutes: 30, dishes: MENUS[place.id].filter((dish) => dish.allowed) })),
+    restaurants: PLACES.map((place) => ({ ...place, city: user.city, eta_minutes: 30, dishes: MENUS[place.id].filter((dish) => dish.allowed) })),
     note: null,
     refused_dish: null,
   }),
@@ -153,7 +165,7 @@ export const mockApi: Api = {
   ],
   async menu(restaurantId) {
     await wait(500);
-    return { restaurant: PLACES.find((place) => place.id === restaurantId)!, dishes: MENUS[restaurantId] };
+    return { restaurant: { ...PLACES.find((place) => place.id === restaurantId)!, city: user.city }, dishes: MENUS[restaurantId] };
   },
 
   cart: async () => cart,

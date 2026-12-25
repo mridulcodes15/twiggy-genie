@@ -1,0 +1,81 @@
+.section {
+  container-type: inline-size;
+}
+
+.title {
+  margin-bottom: 12px;
+  font-size: 23px;
+}
+
+.note {
+  margin-bottom: 14px;
+  color: var(--stop);
+  font-weight: 600;
+}
+
+.places {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.place {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0 14px 12px;
+  overflow: hidden;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  text-align: left;
+  color: var(--ink-soft);
+  transition: transform 0.15s;
+}
+
+.place:hover {
+  transform: translateY(-2px);
+}
+
+.place strong {
+  color: var(--ink);
+  font: 700 18px/1.2 var(--display);
+}
+
+.placeArt {
+  height: 104px;
+  margin: 0 -14px 10px;
+}
+
+.rating {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 1px 9px;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.place:active {
+  transform: scale(0.98);
+}
+
+.more {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.looking {
+  color: var(--ink-soft);
+}
+
+@container (min-width: 600px) {
+  .places {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

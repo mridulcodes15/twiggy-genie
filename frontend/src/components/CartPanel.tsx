@@ -1,7 +1,7 @@
 "use client";
 /** The cart as a restaurant bill. On a desktop it is always there, on a phone it opens as a sheet. */
 import { AnimatePresence, motion } from "motion/react";
-import { rupees, splitName } from "@/lib/labels";
+import { cartTrouble, plainReason, rupees, splitName } from "@/lib/labels";
 import type { CartLine } from "@/lib/types";
 import type { Genie } from "@/lib/useGenie";
 import { DishArt } from "./Art";
@@ -15,8 +15,7 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
   const { cart, busy } = genie;
   const bill = usePulse<HTMLElement>(genie.cartPulse, 1.03);
   const place = cart.restaurant;
-  // A problem with one dish is shown at that dish. These concern the whole cart, such as a closed restaurant.
-  const general = cart.problems.filter((text) => !cart.items.some((line) => line.problem && text.includes(line.problem)));
+  const { general } = cartTrouble(cart); // a problem with one dish is shown at that dish
 
   function check() {
     onLeave?.(); // on a phone: close the sheet, the ticket is in the chat
@@ -65,9 +64,15 @@ export function CartPanel({ genie, onLeave }: { genie: Genie; onLeave?: () => vo
                 <CountUp from={0} value={cart.total} />
               </strong>
             </p>
-            <button className="button primary" onClick={check} disabled={busy || genie.changing || cart.problems.length > 0}>
-              Check my order
-            </button>
+            {cart.problems.length > 0 ? (
+              <button className="button primary" onClick={() => genie.show("unfit")} disabled={busy || genie.changing}>
+                Sort out my cart
+              </button>
+            ) : (
+              <button className="button primary" onClick={check} disabled={busy || genie.changing}>
+                Check my order
+              </button>
+            )}
           </footer>
         </>
       )}
@@ -89,7 +94,7 @@ function Line({ line, genie }: { line: CartLine; genie: Genie }) {
         {line.option && <p className={styles.option}>{line.option}</p>}
         <Marks dish={line} />
         {!line.option && <Spice level={line.spice_level} />}
-        {line.problem && <p className={styles.reason}>{line.problem} Please take it out.</p>}
+        {line.problem && <p className={styles.reason}>{plainReason(line.problem)}</p>}
       </div>
       <button
         className={styles.remove}

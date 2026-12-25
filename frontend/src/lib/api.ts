@@ -1,17 +1,18 @@
 /** Everything the page can ask for. The real server answers, or the mock if NEXT_PUBLIC_MOCK=1. */
 import { mockApi } from "./mock/api";
 import { serverApi } from "./server";
-import type { Cart, ChatEvent, Location, Menu, Order, Profile, SearchResponse, Suggestion, User } from "./types";
+import type { Answers, Cart, ChatEvent, Location, Menu, Order, ProfileChange, SearchResponse, Suggestion, UnsafeOrder, User } from "./types";
 
 export interface Api {
   /** Who was signed in when this tab was last open, or null. */
   resume(): Promise<User | null>;
-  startDemo(preset: string): Promise<User>;
+  startDemo(answers: Answers): Promise<User>;
   login(email: string, password: string): Promise<User>;
-  signUp(email: string, password: string, profile: Profile): Promise<User>;
+  signUp(email: string, password: string, answers: Answers): Promise<User>;
   signOut(): void;
 
-  saveProfile(profile: Profile): Promise<User>;
+  /** Only for taps by the user. It can also loosen the food rules. */
+  changeProfile(change: ProfileChange): Promise<User & { unsafe_orders: UnsafeOrder[] }>;
   shareLocation(location: Location): Promise<User>;
   removeLocation(): Promise<User>;
 
@@ -28,8 +29,11 @@ export interface Api {
   order(id: number): Promise<Order>;
   cancelOrder(id: number): Promise<Order>;
 
-  /** Sends a message. `onEvent` is called for each event, one after another. */
-  chat(message: string, conversationId: string, onEvent: (event: ChatEvent) => Promise<void>): Promise<void>;
+  /**
+   * Sends a message. `onEvent` is called for each event, one after another.
+   * `confidence` is only for a spoken message: how sure the browser is about the words, from 0 to 1.
+   */
+  chat(message: string, conversationId: string, onEvent: (event: ChatEvent) => Promise<void>, confidence?: number): Promise<void>;
 }
 
 export const api: Api = process.env.NEXT_PUBLIC_MOCK === "1" ? mockApi : serverApi;
