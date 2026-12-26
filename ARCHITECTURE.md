@@ -1,6 +1,6 @@
 # Architecture
 
-How Twiggy Genie works, in about five minutes. Numbers in brackets, like (20), are entries in [DECISIONS.md](DECISIONS.md), with the reasons and what else we considered.
+How Twiggy Genie works, in about ten minutes. Numbers in brackets, like (20), are entries in [DECISIONS.md](DECISIONS.md), with the reasons and what else we considered.
 
 1. [The big picture](#the-big-picture)
 2. [How an order happens](#how-an-order-happens)
@@ -8,7 +8,10 @@ How Twiggy Genie works, in about five minutes. Numbers in brackets, like (20), a
 4. [How Genie decides to ask or to act](#how-genie-decides-to-ask-or-to-act)
 5. [Ordering again](#ordering-again), [after a reload](#after-a-reload), [speaking](#speaking-with-genie)
 6. [Enforced in code, or only asked in the prompt](#enforced-in-code-or-only-asked-in-the-prompt)
-7. [Running it](#running-it), [evals](#evals), [tables and files](#tables-and-files)
+7. [Running it](#running-it), [evals](#evals)
+8. [Data model](#data-model)
+9. [Trade-offs](#trade-offs)
+10. [Files](#files)
 
 ## The big picture
 
@@ -205,16 +208,60 @@ order from the database and the raw files in `data/`. It does not use our own sa
 17 of the 40 intents ask for something that the user's city does not have. Genie passes those if it says so (135). Our own sides fulfil no wish (199). `evals/proof.py` proves each one from the raw files alone, without
 our search, ranking, radius or delivery times (142). Results: [README](README.md#eval-results), and the [full report](evals/results/real.md).
 
-## Tables and files
+## Data model
 
-- `restaurants`, `dishes`: the dataset with its own ids (R001, D0001). Read-only after loading. `dishes` also has our own sides, from S0001:
-  Roti, Plain Rice and Jeera Rice. Only the full menu and a search by their name show them, and they count for no ranking (193 to 195).
-- `users`, `api_tokens`: profiles, and hashes of tokens.
-- `cart_items`: one row per dish in a user's cart.
-- `confirmations`: one-time ids that allow an order.
-- `orders`, `order_items`: what was bought, with the names and prices of that moment.
-- `conversations`: what Genie remembers, and the preview that waits for a yes. The key is user and conversation id (84).
-- `chat_usage`: how many messages a demo user has sent.
+```mermaid
+erDiagram
+    users ||--o{ api_tokens : "logs in with"
+    users ||--o{ cart_items : "has in the cart"
+    users ||--o{ confirmations : "gets from a preview"
+    users ||--o{ orders : places
+    users ||--o{ conversations : "chats in"
+    users ||--o| chat_usage : "is counted in"
+    restaurants ||--o{ dishes : offers
+    restaurants ||--o{ orders : cooks
+    dishes ||--o{ cart_items : "is in"
+    dishes ||--o{ order_items : "was bought as"
+    orders ||--|{ order_items : contains
+```
+
+| Table | Main fields | Good to know |
+|---|---|---|
+| `users` | id, email, password_hash, diet, allergens, city, address, budget, latitude, longitude, demo_since | Email and password are empty for demo and test users. The location is optional |
+| `api_tokens` | token_hash, user_id, expires_at | Only a hash of the token is saved |
+| `restaurants` | id (R001), name, city, cuisine, lat, lng, rating, is_open, price_band, description | From the dataset, never changed. The description is stored, but no tool or route returns it (6) |
+| `dishes` | id (D0001), restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price, prep_minutes, rating | Also from the dataset. Our own sides are rows here too, with ids from S0001. They count for no ranking (193 to 195) |
+| `cart_items` | user_id, dish_id, quantity | One row for each dish. No price here, so a cart always has today's |
+| `confirmations` | id, user_id, purpose, cart_fingerprint, total, expires_at, used_at | The one-time ids that allow an order (20) |
+| `orders` | id, user_id, restaurant_id, status, total, delivery_city, delivery_address, placed_at, prep_minutes, eta_minutes | Only PLACED or CANCELLED is stored. The steps in between come from the time (27) |
+| `order_items` | order_id, dish_id, name, unit_price, quantity | A copy of the name and price of that moment |
+| `conversations` | user_id + id, history, preview, order_id, busy_until | What Genie remembers, and the preview that waits for a yes (84) |
+| `chat_usage` | user_id, messages | How many messages a demo user has sent |
+
+- **Everything personal has a `user_id`,** and it always comes from the token, never from a request (31).
+- **A cart has no table of its own.** It is the user's rows in `cart_items`. The code makes sure that they are all from one restaurant (13).
+- **A confirmation does not point to an order.** It holds a fingerprint of the cart that was shown, and works only while the cart is still the same (19).
+
+The tables are defined in [app/models.py](app/models.py).
+
+## Trade-offs
+
+| We chose | What we gained | What we gave up |
+|---|---|---|
+| One Python program for the API, MCP and Genie (30, 81) | Each rule is written once and holds everywhere | The parts can't be deployed or scaled one by one |
+| Our code places the order, not the model (76) | No model can order by mistake or be talked into it | Only a plain yes works. "Ok" gets the question once more (168) |
+| Our own small agent loop, no framework (74) | We can read and explain every step | Retries, limits and switching models are our own work |
+| Fixed code for limits, yes and no, and old orders (94, 180) | The same answer every time, without a model | It knows a list of wordings, and an unusual one goes to the model |
+| Free models, three in a row (73, 75) | No cost, and another one takes over at a limit | About a hundred messages per day from the best one, then smaller models |
+| Order status worked out from the clock (27) | No background job that can fail | No event when a status changes, so the page asks every 3 seconds |
+| MCP without sessions (32) | Restarts and several servers cause no trouble | The server can't send news to a client by itself |
+| Straight-line distance to a shared location or the city centre (11, 66, 116) | No map service, and no address leaves the server | Delivery times are estimates, and the typed address does not count |
+| An unknown allergy blocks every dish (2) | Never a wrong "safe" | Somebody allergic to sesame can't order anything |
+| The browser's own speech engine (153) | No cost, and no sound on our server | Quality depends on the browser, and some have none |
+| Tables made by one command, no migration tool (72, 125) | The app starts fast, and nothing changes by surprise | A changed column needs work by hand |
+| Our own sides in the same table (193) | Curries can come with bread or rice, without new tables | A full menu has up to three dishes that are not in the dataset |
+
+## Files
 
 | File | Job |
 |---|---|

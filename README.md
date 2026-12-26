@@ -17,6 +17,21 @@ as a hint next to a curry. All other searches answer exactly as they did without
 More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](DECISIONS.md) (why, and what else we considered),
 [eval report](evals/results/real.md), [reference](docs/reference.md), [deploy](docs/deploy.md).
 
+**For graders:** [Test logins](#test-logins) · [Feature status](#feature-status) · [Eval results](#eval-results) · [AI usage log](#ai-usage-log) ·
+[Data model](ARCHITECTURE.md#data-model) · [Trade-offs](ARCHITECTURE.md#trade-offs)
+
+## Test logins
+
+There is no shared test account, because you don't need one:
+
+| Way | How | Good to know |
+|---|---|---|
+| **Demo** | Open the [web page](https://twiggy-genie-nine-alpha.vercel.app) and press **Try the demo**. No login | 20 chat messages. Works for 24 hours |
+| **Your own account** | Press **Sign up**. Any made-up email that nobody has used yet works, such as `yourname123@example.com`, with a password of 8 characters or more | We send no email, and there is nothing to confirm. So a forgotten password can't be reset |
+| **API and MCP** | `POST /api/eval/token` returns a token for a new user with the profile you send. [Example](#get-a-test-token) | No login. Works for 90 days |
+
+All of them together: at most 60 chat messages per hour from one IP address.
+
 ## If you have 10 minutes
 
 1. **Chat (3 min).** Open the web page and press **Try the demo**. Say what you eat and where you are: every city works with every food choice. Type `something spicy under 400`, then `swap it for something less spicy`, then `yes`.
@@ -28,6 +43,26 @@ More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](
 2. **MCP (3 min).** [Get a token](#get-a-test-token) and [connect MCP Inspector](#connect-mcp-inspector). Try `place_order` with an invented id: it is refused.
 3. **Results (2 min).** [Below](#eval-results).
 4. **Design (2 min).** In ARCHITECTURE.md: the order flow, and what is enforced in code.
+
+## Feature status
+
+Checked against the code on 27 December 2026.
+
+| | Feature | Status | In one line |
+|---|---|---|---|
+| M1 | Accounts and profile | Done | Diet, allergens, city, address and usual budget. Every cart and order belongs to one user ([auth.py](app/auth.py), [models.py](app/models.py)) |
+| M2 | Commerce API | Done | All five search filters, menus, carts, orders, and a simulator for the five steps. Travel time is measured from your shared location or the city centre, [not from the typed address](#known-limits) ([catalogue.py](app/catalogue.py), [simulator.py](app/simulator.py)) |
+| M3 | MCP server | Done | The eight required tools and four of our own, all with typed inputs and outputs. Used from MCP Inspector on the live server. No order without a valid confirmation id ([mcp_server.py](app/mcp_server.py), [orders.py](app/orders.py)) |
+| M4 | Genie | Done | Uses the same MCP tools, and orders only after a preview and a yes. The model decides whether a question is needed, so it can ask one too many or too few ([agent.py](app/agent.py)) |
+| M5 | Guardrails in code | Done | Allergens, diet, the second yes above ₹2,000, and hidden instructions: restaurant descriptions never reach a model. Allergens are only as good as the dataset's labels ([rules.py](app/rules.py), [the full list](ARCHITECTURE.md#enforced-in-code-or-only-asked-in-the-prompt)) |
+| M6 | Evals | Done | All 40 sample requests run, not only 25. 39 passed, and 1 failed ([results](#eval-results)) |
+| G1 | Streaming and visible tool calls | Done | "What I did" names each step in plain words. A short answer often arrives in one piece ([chat.py](app/chat.py)) |
+| G2 | Memory from past orders | Partly | "My usual", "same as last time" and **Order again** work. Genie does not learn your taste, and never suggests your usual unasked ([past_orders.py](app/past_orders.py), [which_order.py](app/which_order.py)) |
+| G3 | Live order tracking | Partly | The order in the chat updates by itself, but the page asks every 3 seconds. Nothing is pushed over SSE or WebSocket ([useGenie.ts](frontend/src/lib/useGenie.ts)) |
+| Bonus | Voice, in and out | Done | Uses the browser's own speech engine. One order spoken with a real microphone; [most browsers are untested](#order-by-voice) ([voice.ts](frontend/src/lib/voice.ts)) |
+| Bonus | Hinglish | Partly | Our code knows words like "haan" and "nahi", and the model understood an order in Hinglish in one short test. Answers are in English, and the evals don't cover it |
+| Bonus | Group orders from a shared link | Missing | Not started |
+| Bonus | Suggestions by time of day or weather | Missing | The suggestions depend on your diet, allergies and city, not on the clock or the weather ([suggestions.py](app/suggestions.py)) |
 
 ## Eval results
 
@@ -73,6 +108,19 @@ Run it yourself, with a key in `.env`: `.venv\Scripts\python -m evals.run`. It k
 move `evals/results/real.jsonl` away to start from zero. With `--practice` it needs no key, but the keyword matcher fails many requests, because it is no language model.
 [All options](docs/reference.md#options-of-the-evals).
 
+## AI usage log
+
+| Who | What they did |
+|---|---|
+| **Claude (chat)** | Planning, the first version of login and profiles, prompts, reviewing results, and help with deployment |
+| **Claude Code** | Wrote most of the code, tests and documents. Made many of the technical decisions, which are logged in [DECISIONS.md](DECISIONS.md) |
+| **Groq and Gemini models** | Run Genie inside the app |
+| **Me** | Chose the stack, set the requirements, tested as a customer. Looked after accounts, keys, database, Git and deployment |
+
+**Problems I found by using the app:** deliveries of 94 minutes, the same dish listed twice, a demo that tied the food choice to a city, and missing basic sides.
+
+**How the AI's work was checked:** automated tests, the 40 evals, checks of the live MCP server, and my own testing.
+
 ## Order by voice
 
 1. Open the web page and tap the **microphone** in the chat box. The first time, the browser asks whether it may use it.
@@ -91,7 +139,8 @@ Answers to typed messages are never read aloud.
 | Firefox on Android, and others without speech recognition | No button. Typing works as always |
 | Brave | The button is there, but Brave blocks the speech service. Genie says so |
 
-This table comes from the browsers' documentation and bug lists of December 2026. **We tested with a pretend speech engine, not yet with real voices in each browser.**
+This table comes from the browsers' documentation and bug lists of December 2026. **I tested one spoken order with a real
+microphone on the live site. Other browsers are still untested.** The automated tests use a pretend speech engine.
 The microphone needs https or `localhost`. What happens to the sound: see [Privacy](#privacy).
 
 ## Get a test token
