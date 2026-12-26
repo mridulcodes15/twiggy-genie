@@ -6,8 +6,8 @@ How Twiggy Genie works, in about five minutes. Numbers in brackets, like (20), a
 2. [How an order happens](#how-an-order-happens)
 3. [Why the confirmation id lives in code](#why-the-confirmation-id-lives-in-code)
 4. [How Genie decides to ask or to act](#how-genie-decides-to-ask-or-to-act)
-5. [Enforced in code, or only asked in the prompt](#enforced-in-code-or-only-asked-in-the-prompt)
-6. [Ordering again](#ordering-again), [after a reload](#after-a-reload)
+5. [Ordering again](#ordering-again), [after a reload](#after-a-reload), [speaking](#speaking-with-genie)
+6. [Enforced in code, or only asked in the prompt](#enforced-in-code-or-only-asked-in-the-prompt)
 7. [Running it](#running-it), [evals](#evals), [tables and files](#tables-and-files)
 
 ## The big picture
@@ -90,7 +90,9 @@ One message is one **turn**:
 flowchart TD
     A[Message arrives] --> B{Plain yes AND an open preview?}
     B -- yes --> P[Our code calls place_order]
-    B -- no --> C[Close the preview. Ask the model]
+    B -- no --> K{"Can our code answer it, such as #quot;no#quot; or #quot;my usual#quot;?"}
+    K -- yes --> K2[Our code answers, without a model]
+    K -- no --> C[Close the preview. Ask the model]
     C --> D{Does it want tools?}
     D -- no --> E0{Was the last search empty?}
     E0 -- no --> E[Its text is the answer]
@@ -113,7 +115,8 @@ costs one more message and no money (93).
 - the message has nothing to search for ("order something"), or points at nothing ("make it two" with an empty cart). The model decides this. Or
 - the wish needs another restaurant and would throw dishes out of the cart that the user did not mention. The model decides this too. Or
 - a search found nothing. Then our code speaks and not the model: what was not found, and either the dish that is there without the price or time limit, or up to three
-  other dishes. It never offers to relax a diet or an allergy (139).
+  other dishes. It never offers to relax a diet or an allergy (139). Or
+- our code needs one answer: which old order is meant, whether it may replace a cart (178, 180), or how much "my budget" is, if the user never named one (170).
 
 **Who does what in a turn**
 
@@ -123,7 +126,7 @@ costs one more message and no money (93).
   with something quicker (107, 130).
 - **`set_cart`** is ours and not from the MCP server. The model names the complete cart it wants. Our code compares it with the real cart and calls the MCP tools for the differences. If the
   shop refuses a dish, the old cart comes back (92).
-- **No model at all** for a plain yes or no, "check my order", a yes to an open question (99, 109), and the warning when a new allergy makes an order on its way
+- **No model at all** for a plain yes or no, "check my order", a yes to an open question (99, 109), meat or egg that does not fit the food choice (164), a try to loosen the food rules (163), and the warning when a new allergy makes an order on its way
   unsafe (146).
 - **An old order** is found and put into the cart by our code, without a model (180). See [the next part](#ordering-again).
 - **A swap** stays at the restaurant of the cart if it has a dish that fits (106). It brings another dish, not the same one in another size (151). "Less spicy" means at least one
@@ -234,6 +237,7 @@ our search, ranking, radius or delivery times (142). Results: [README](README.md
 | `app/agent_tools.py` | The MCP client, and short wordings of tool results |
 | `app/llm.py` | One adapter each for Groq and Gemini, and the switch between them |
 | `app/practice.py` | Practice mode: keywords instead of a model, on a laptop only |
+| `app/money.py` | Amounts as people in India write them, such as ₹1,364 |
 | `app/schemas.py` | Shapes of all inputs and outputs |
 | `evals/` | Runs the sample intents (`run.py`), decides if Genie did its job (`judge.py`), proves which ones are impossible (`proof.py`), writes the report (`report.py`) |
 

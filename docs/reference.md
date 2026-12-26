@@ -110,4 +110,4 @@ To start from zero, move `evals/results/real.jsonl` away.
 
 ## Limits per hour and IP address
 
-1,000 test tokens, 20 demo sessions, 60 chat messages. Each running copy of the app counts for itself.
+1,000 test tokens, 20 demo sessions, 40 sign-ups and email checks together, 60 chat messages. Each running copy of the app counts for itself.

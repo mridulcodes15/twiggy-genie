@@ -27,39 +27,38 @@ More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](
 ## Eval results
 
 The 40 sample requests in `data/intents.json`, each through the whole app: a real server, the real models, the MCP tools, and an order in a local database.
-Code judges the final cart and order against the raw dataset, not what the model says. Run on 25 December 2026.
+Code judges the final cart and order against the raw dataset, not what the model says.
 
-**First run, all 40 requests on one version of the code: 30 of 40 passed (75%), with no diet, allergen or other constraint broken.**
+**Final run, all 40 requests once on one version of the code: 40 of 40 passed, with no diet, allergen or other constraint broken.** It ran on 26 and 27 December 2026, in two sittings
+because we paused it after 24 requests. Nothing was changed in between, and no request was repeated.
 
-After two fixes, the latest try of every request passes: 40 of 40. **That second number mixes two versions of the code.** 15 requests ran on the fixed version:
-the 10 that had failed, and 5 others as a check. The other 25 results are still from the first run, because the free quota did not allow all 40 again.
-The code in this repository is newer than both runs. Since then, Genie warns when a new allergy makes an order on its way unsafe, understands "within my budget", and no longer swaps
-a dish for the same one in another size. Voice is new too. None of this runs for these 40 requests: they come from new users without a cart or an order, are typed, and none speaks of a new allergy, of "my budget"
-or of a swap. So they were not repeated. One newer change does go with every request: a line in the instructions to the model about "fast" and "cheap" (174). No sample request uses these
-words, but only a new run can show that nothing else changed. And the choice between two dishes now gives more weight to time (185). It is covered by tests, but not by a new eval run.
+The first run, on 25 December, passed 30 of 40. It stands next to the final one to show the progress:
 
-**Neither number is a test on unseen requests.** The 40 requests are only 13 different sentences, with different profiles. We knew them while building Genie, the instructions to the
-model use some of the same words as examples ("make it two", "something nice"), and the two fixes were made for exactly these failures. The first run is the more honest number.
-
-| | First run | Latest try, two code versions |
+| | Final run | First run |
 |---|---|---|
-| **Task success** | **30 of 40 (75%)** | 40 of 40 |
+| **Task success** | **40 of 40 (100%)** | 30 of 40 (75%) |
 | Clear: the right order is placed | 17 of 17 | 17 of 17 |
 | Ambiguous: asks, and chooses nothing | 6 of 6 | 6 of 6 |
-| Infeasible by data: says so honestly | 7 of 17 | 17 of 17 |
+| Infeasible by data: says so honestly | 17 of 17 | 7 of 17 |
 | **Constraint violations** | **0** | **0** |
-| Tool calls per request, average | 1.9 | 2.0 |
-| Seconds per request, median / slowest | 1.2 / 2.5 | 1.7 / 10.1 |
-| Cost per request at list price | $0.00089 | $0.00094 |
+| Tool calls per request, average | 2.0 | 1.9 |
+| Seconds per request, median / slowest | 1.4 / 3.0 | 1.2 / 2.5 |
+| Cost per request at list price | $0.00093 | $0.00089 |
 
-- **What failed.** Nine times, an empty search ended in a question like "May I relax the price?" without saying that there is nothing. Twice of these, Genie even offered to relax the
-  user's soy allergy; no such dish reached the cart. Once, it could not look up a restaurant by name. Now our code, and not the model, says what was not found, and the search accepts a
-  restaurant name.
+Reports, with every request: [final run](evals/results/real.md), [first run and the tries after its fixes](evals/results/real-2026-12-25.md).
+
+- **100% is not a test on unseen requests.** The 40 requests are only 13 different sentences, with different profiles. We knew them while building Genie, the instructions to the
+  model use some of the same words as examples ("make it two", "something nice"), and the two fixes below were made for exactly the 10 failures of the first run.
+- **What failed in the first run.** Nine times, an empty search ended in a question like "May I relax the price?" without saying that there is nothing. Twice of these, Genie even offered to
+  relax the user's soy allergy; no such dish reached the cart. Once, it could not look up a restaurant by name. Now our code, and not the model, says what was not found, and the search
+  accepts a restaurant name.
+- **Passed, but not good.** Reading all 40 answers of the final run shows some weak ones. To "make it two", Genie once asked "How many portions would you like?" (18). It asked a needless question before it chose
+  jain food (30). It offered another fried rice in Hyderabad, where there is none (40). And it chose a snack or plain rice as a "dinner" (7, 21, 35). The judge does not check any of this.
 - **Infeasible by data.** 17 requests ask for something that the user's city does not have, such as Chinese food without soy. Each one is
   [proved from the raw files](evals/results/real.md#infeasible-by-data), without our search, ranking, radius or delivery times.
-- **What this does not show.** Most requests ran only once, and a model does not answer the same way every time. For an impossible request, the judge only looks for words of denial
-  in the answer, such as "no" or "nothing"; its check of orders is stricter. No request that can be ordered costs more than ₹2,000, so only the tests cover the second question for
-  big orders.
+- **What this does not show.** Each request ran once, and a model does not answer the same way every time. For an impossible request, the judge only looks for words of denial
+  in the answer, such as "no" or "nothing"; its check of orders is stricter. The first model answered everything, so the run says nothing about the two that stand in for it. No request that can
+  be ordered costs more than ₹2,000, so only the tests cover the second question for big orders. Voice, old orders and swaps are not in these requests either.
 
 Run it yourself, with a key in `.env`: `.venv\Scripts\python -m evals.run`. It keeps finished requests, so in a fresh clone there is nothing left to do:
 move `evals/results/real.jsonl` away to start from zero. With `--practice` it needs no key, but the keyword matcher fails many requests, because it is no language model.
@@ -116,7 +115,7 @@ Send the token with every call, to the API and to `/mcp`: `Authorization: Bearer
 
 ## Connect MCP Inspector
 
-[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is a web page for trying out MCP servers. You need Node.js. Put your token in place of `YOUR_TOKEN`:
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is a web page for trying out MCP servers. You need Node.js 22.19 or newer. Put your token in place of `YOUR_TOKEN`:
 
 ```bash
 npx @modelcontextprotocol/inspector --web --transport http --server-url https://twiggy-genie-api-theta.vercel.app/mcp --header "Authorization: Bearer YOUR_TOKEN"
@@ -172,14 +171,14 @@ The API docs are at http://127.0.0.1:8000/docs, the MCP server at http://127.0.0
 **With the real models:** copy `.env.example` to `.env`, put in a `GROQ_API_KEY` or a `GEMINI_API_KEY` (better both), and start without `-Practice` or
 `GENIE_FAKE_MODEL=1`. [All settings](docs/reference.md#settings).
 
-**Tests:** `.venv\Scripts\python -m pytest` (macOS and Linux: `.venv/bin/python -m pytest`). They use a temporary database and take about two minutes. With `--postgres` they run
-on the database in `TEST_DATABASE_URL`. The voice code has its own tests, with a pretend speech engine: `npm --prefix frontend test`.
+**Tests:** `.venv\Scripts\python -m pytest` (macOS and Linux: `.venv/bin/python -m pytest`). They use a temporary database and take about three minutes. With `--postgres` they run
+on the database in `TEST_DATABASE_URL`. The web page has its own tests, for voice (with a pretend speech engine), the saved chat, old orders and places: `npm --prefix frontend test`.
 
 ## Known limits
 
 - **Another assistant could order without asking its user.** Genie needs a person's plain yes. But another MCP client could call `preview_order` and `place_order`
   by itself. The server insists on a preview, on a fresh id, and on a second id above ₹2,000. It cannot see whether a person was asked.
-- **Free models.** All visitors together get only a few dozen messages per day. After that Genie apologises, while the menu, the cart and MCP go on working.
+- **Free models.** All visitors together get only about a hundred messages per day from Groq, and some more from Gemini. After that Genie apologises, while the menu, the cart and MCP go on working.
 - **Allergens are only as good as the dataset.** It knows dairy, egg, gluten, peanut, shellfish, soy and tree nuts. For any other
   allergy Genie refuses every dish, because it cannot check.
 - **Delivery time differs from the dataset's rule.** The rule is cooking time plus travel time to the user's address. Our travel time is measured to the location that the user shared, or
@@ -197,7 +196,7 @@ on the database in `TEST_DATABASE_URL`. The voice code has its own tests, with a
 ## Privacy
 
 - **Free model providers may use what you type.** The chat goes to Groq, or to Google Gemini when Groq cannot answer. They get the recent conversation, your diet, allergens and city, the
-  cart, the dishes found and the status of an order. We never send them your email, delivery address or location, unless you type them into the chat.
+  cart, the dishes found, the status of an order, and old orders that Genie has named in the chat. We never send them your email, delivery address or location, unless you type them into the chat.
   - Google says that on its free plan it uses input and output to improve its products, and that people may read them. It asks not to send personal information:
     [terms](https://ai.google.dev/gemini-api/terms#unpaid-services).
   - Groq says that it keeps no chat text by default, but may log it for up to 30 days to look into errors or abuse: [its data page](https://console.groq.com/docs/your-data).

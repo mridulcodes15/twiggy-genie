@@ -960,9 +960,14 @@ Considered: the average (one party platter moves it); the cheapest dish (it is o
 
 **185. Time counts more: 15 minutes are a little more than half a star** (`MINUTES_PER_STAR = 28`, before 50). Genie had picked a 64-minute dish although one with nearly the same rating took 46. This replaces the number in 117.
 Considered: a fixed rule "always the quicker one if it saves 15 minutes" (then a dish with 3.0 stars beats one with 4.9).
-Limit: the evals in the README are from before this change.
+Limit: the evals of 25 December are from before this change. The final run (188) includes it.
 
 **186. A used email is reported at the first step of the sign-up.** `POST /api/signup/check` answers it, with the email in the body, because addresses of pages end up in logs. This tells a stranger whether an email has an account.
 The sign-up itself always did, so both share one limit: 40 calls per hour and IP address, which is 20 sign-ups. Considered: an email with a link (hides it completely, but needs a mail service).
 
 **187. `GET /api/orders` now lists all of the latest 30 orders,** and not only those on their way. Only our own page uses it. So the page and the server must be deployed together.
+
+**188. The README leads with one final run of all 40 requests on one version of the code.** It replaces 143, where the best number mixed two versions. The first run (30 of 40) stays next to it, to show the progress.
+The old results are kept as `evals/results/real-2026-12-25.*`; `real.*` is the final run. The run was paused after 24 requests. That is safe, because every result carries the version of the code it ran on, and all 40 are the same.
+The README also names passes that the judge accepts and a person would not praise. Nothing was fixed or repeated after the run, because a fix would again mix two versions.
+Considered: showing only 40 of 40 (hides that the fixes were made for these requests); one file with both runs (the report would mix them again).
