@@ -17,7 +17,9 @@ def search(client, headers, **filters):
 
 
 def menu(client, headers, restaurant_id):
-    return client.get(f"{URL}/{restaurant_id}/menu", headers=headers).json()
+    """The dishes of the dataset. Our own sides, at the end of every menu, are in test_sides.py."""
+    full = client.get(f"{URL}/{restaurant_id}/menu", headers=headers).json()
+    return full | {"dishes": [dish for dish in full["dishes"] if dish["id"].startswith("D")]}
 
 
 def test_login_is_required(client):
@@ -333,6 +335,6 @@ def test_the_list_on_the_page_is_well_rated_and_quick_first(client, login):
 def test_the_typical_price_is_the_middle_one_of_what_this_user_can_have(client, login):
     me = login("jain")
     for place in client.get("/api/restaurants", headers=me).json()["restaurants"]:
-        prices = sorted(d["price"] for d in client.get(f"/api/restaurants/{place['id']}/menu", headers=me).json()["dishes"] if d["allowed"])
+        prices = sorted(d["price"] for d in menu(client, me, place["id"])["dishes"] if d["allowed"])
         assert prices[0] <= place["typical_price"] <= prices[-1]
         assert sum(price <= place["typical_price"] for price in prices) * 2 >= len(prices)

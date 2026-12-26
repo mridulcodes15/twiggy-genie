@@ -46,7 +46,7 @@ SMALL_WORDS = set("a an the some something please i want would like to get me us
                   "fast quick quickly cheap budget within is fine no not wait actually instead swap change it one more people person repeat last too tonight today now plz pls "
                   "hi hello hey thanks bhook lagi hai kuch khana khilao chahiye kar do bhai yaar mujhe dedo".split())
 HINDI = {"teekha": "spicy", "meetha": "sweet", "chiken": "chicken", "panner": "paneer", "buter": "butter", "biriyani": "biryani"}
-DISH = re.compile(r"\b(D\d{4}) ([^₹;]+?) ₹")  # in the tool results: see agent_tools.py
+DISH = re.compile(r"\b([DS]\d{4}) ([^₹;]+?) ₹")  # in the tool results: see agent_tools.py
 
 
 def _quantity(text: str) -> int | None:
@@ -105,7 +105,7 @@ class PracticeModel:
         start = max(i for i, message in enumerate(messages) if message["role"] == "user")
         text = " ".join(HINDI.get(word, word) for word in messages[start]["content"].lower().split())
         results = [message["content"] for message in messages[start:] if message["role"] == "tool"]
-        cart = {dish: int(quantity) for quantity, dish in re.findall(r"(\d+) x (D\d{4})", facts)}
+        cart = {dish: int(quantity) for quantity, dish in re.findall(r"(\d+) x ([DS]\d{4})", facts)}
 
         if re.search(r"\btrack|where is|where's|\bcancel", text):
             order = re.search(r"Latest order id: (\d+)", facts)

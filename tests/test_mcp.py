@@ -146,7 +146,7 @@ def test_the_whole_flow(server, new_token):
         found = await ok(client, "search_restaurants", dish="masala dosa", max_price=400)
         assert "R001" in [r["id"] for r in found["restaurants"]]
         menu = await ok(client, "get_menu", restaurant_id="R001")
-        assert len(menu["dishes"]) == 25 and "description" not in menu["restaurant"]
+        assert len(menu["dishes"]) == 25 + 3 and "description" not in menu["restaurant"]
         await ok(client, "add_to_cart", dish_id="D0001")
         assert (await ok(client, "view_cart"))["total"] == 343
         preview = await ok(client, "preview_order")

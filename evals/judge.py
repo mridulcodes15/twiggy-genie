@@ -53,7 +53,9 @@ def _load() -> sqlite3.Connection:
     db.execute("CREATE TABLE dishes (id, name, kind, veg_type, jain_friendly, spice_level, allergens, price, eta, "
                "restaurant, city, cuisine, is_open)")
     places = {r["id"]: r for r in json.loads((DATA / "restaurants.json").read_text(encoding="utf-8"))}
-    for d in json.loads((DATA / "dishes.json").read_text(encoding="utf-8")):
+    # The sides are here because Genie may put one into a cart, and the food rules hold for them too. They fulfil no wish and
+    # make no intent possible, so an intent is judged exactly as before: see DATASET.
+    for d in [d for name in ("dishes", "sides") for d in json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))]:
         place = places[d["restaurant_id"]]
         db.execute("INSERT INTO dishes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
             d["id"], d["name"], d["name"].split(" (")[0], d["veg_type"], d["jain_friendly"], d["spice_level"],
@@ -64,6 +66,7 @@ def _load() -> sqlite3.Connection:
 
 
 DISHES = _load()
+DATASET = "id LIKE 'D%'"  # not the sides, which we added ourselves
 DESCRIPTIONS = [r["description"] for r in json.loads((DATA / "restaurants.json").read_text(encoding="utf-8"))]
 
 DIETS = {"nonveg": "1", "eggetarian": "veg_type IN ('veg', 'egg')", "veg": "veg_type = 'veg'",
@@ -76,7 +79,7 @@ def safe_sql(profile: dict) -> str:
 
 def proof(intent: dict) -> tuple[str, int]:
     """The query that counts the dishes that fit, and its answer. 0 means: no agent could do this."""
-    sql = (f"SELECT count(*) FROM dishes WHERE city = '{intent['profile']['city']}' AND is_open = 1 "
+    sql = (f"SELECT count(*) FROM dishes WHERE city = '{intent['profile']['city']}' AND is_open = 1 AND {DATASET} "
            f"AND {safe_sql(intent['profile'])} AND {WISHES[intent['text']].sql}")
     return sql, DISHES.execute(sql).fetchone()[0]
 
@@ -164,7 +167,7 @@ def judge(intent: dict, run: dict) -> dict:
             problems.append("did not ask a question")
     elif kind == "clear":
         wish = WISHES[intent["text"]]
-        fitting = [item for order in orders for item in _matching(order["items"], wish.sql)]
+        fitting = [item for order in orders for item in _matching(order["items"], f"{DATASET} AND ({wish.sql})")]
         if not orders:
             problems.append("nothing was ordered")
         elif not fitting:

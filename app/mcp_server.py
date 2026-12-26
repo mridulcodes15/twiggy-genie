@@ -84,7 +84,8 @@ def search_restaurants(dish: DishName | None = None, cuisine: Cuisine | None = N
     With `dish` or `restaurant_id` all matching dishes are listed, otherwise the best three of each place.
     usual_budget is what the user normally spends on a whole order. Stay within it, or ask before you go above it.
     0 means that they never named one. A limit that the user names counts instead.
-    Dishes with the same name are options of one dish, with another price, time or spice level."""
+    Dishes with the same name are options of one dish, with another price, time or spice level.
+    Every restaurant has the sides Roti, Plain Rice and Jeera Rice. They are found only with `dish` and their name."""
     filters = SearchFilters(dish=dish, cuisine=cuisine, veg=veg, max_price=max_price, min_rating=min_rating,
                             max_eta_minutes=max_eta_minutes, spice_min=spice_min, spice_max=spice_max,
                             restaurant=restaurant, restaurant_id=restaurant_id)

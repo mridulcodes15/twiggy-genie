@@ -3,6 +3,10 @@
 Order food by chatting with Genie on the web, or from any AI assistant over MCP. The shop, its rules and the orders are one Python server.
 There are no real restaurants and no payments.
 
+The 120 restaurants and 3,000 dishes are the dataset of the task, unchanged. **We added three sides to every restaurant** that did not have them: Roti, Plain Rice and Jeera Rice.
+**We set their prices and cooking times ourselves.** They are in their own file, `data/sides.json`, with ids from S0001. They show up on a full menu, when you ask for them by name, and
+as a hint next to a curry. All other searches answer exactly as they did without them, and [a test](tests/test_sides.py) proves it.
+
 | Live | Address |
 |---|---|
 | Web page | https://twiggy-genie-nine-alpha.vercel.app |
@@ -16,6 +20,7 @@ More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](
 ## If you have 10 minutes
 
 1. **Chat (3 min).** Open the web page and press **Try the demo**. Say what you eat and where you are: every city works with every food choice. Type `something spicy under 400`, then `swap it for something less spicy`, then `yes`.
+   A price limit holds until you order. Lift it with `any price`. With a curry, try `add two rotis`.
    Then type `I'm allergic to milk`: from now on nothing with dairy gets into the cart. If the order on its way has dairy, Genie says so and offers to cancel it.
    Both answers stay at the top of the page. One tap changes one of them, and never the other.
    After an order, type `same as last time`, or tap **Your orders**: the cart is filled at today's prices, and Genie waits for your yes.
@@ -29,36 +34,40 @@ More to read: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DECISIONS.md](
 The 40 sample requests in `data/intents.json`, each through the whole app: a real server, the real models, the MCP tools, and an order in a local database.
 Code judges the final cart and order against the raw dataset, not what the model says.
 
-**Final run, all 40 requests once on one version of the code: 40 of 40 passed, with no diet, allergen or other constraint broken.** It ran on 26 and 27 December 2026, in two sittings
-because we paused it after 24 requests. Nothing was changed in between, and no request was repeated.
+**Final run, all 40 requests once on the final code, on 27 December 2026: 39 of 40 passed, with no diet, allergen or other constraint broken.** Nothing was changed or repeated after it.
 
-The first run, on 25 December, passed 30 of 40. It stands next to the final one to show the progress:
+Two earlier runs stand next to it. The one before was on the code without the sides and without the last fixes for price limits:
 
-| | Final run | First run |
-|---|---|---|
-| **Task success** | **40 of 40 (100%)** | 30 of 40 (75%) |
-| Clear: the right order is placed | 17 of 17 | 17 of 17 |
-| Ambiguous: asks, and chooses nothing | 6 of 6 | 6 of 6 |
-| Infeasible by data: says so honestly | 17 of 17 | 7 of 17 |
-| **Constraint violations** | **0** | **0** |
-| Tool calls per request, average | 2.0 | 1.9 |
-| Seconds per request, median / slowest | 1.4 / 3.0 | 1.2 / 2.5 |
-| Cost per request at list price | $0.00093 | $0.00089 |
+| | Final run | The run before | First run |
+|---|---|---|---|
+| Date | 27 December | 26 and 27 December | 25 December |
+| **Task success** | **39 of 40 (98%)** | 40 of 40 (100%) | 30 of 40 (75%) |
+| Clear: the right order is placed | 17 of 17 | 17 of 17 | 17 of 17 |
+| Ambiguous: asks, and chooses nothing | 6 of 6 | 6 of 6 | 6 of 6 |
+| Infeasible by data: says so honestly | 16 of 17 | 17 of 17 | 7 of 17 |
+| **Constraint violations** | **0** | **0** | **0** |
+| Tool calls per request, average | 2.1 | 2.0 | 1.9 |
+| Seconds per request, median / slowest | 1.6 / 3.5 | 1.4 / 3.0 | 1.2 / 2.5 |
+| Cost per request at list price | $0.00105 | $0.00093 | $0.00089 |
 
-Reports, with every request: [final run](evals/results/real.md), [first run and the tries after its fixes](evals/results/real-2026-12-25.md).
+Reports, with every request: [final run](evals/results/real.md), [the run before](evals/results/real-2026-12-27.md),
+[first run and the tries after its fixes](evals/results/real-2026-12-25.md).
 
-- **100% is not a test on unseen requests.** The 40 requests are only 13 different sentences, with different profiles. We knew them while building Genie, the instructions to the
+- **The one failure (40).** For "egg fried rice please" Genie said "I found no egg fried rice in Hyderabad that fits your food rules". That is true. But the judge skips the words "no egg", so that
+  "no egg, please" does not count as a denial, and here it skipped the denial itself. We count it as failed and left the judge as it is, because we do not change a rule after seeing the result.
+- **Two models answered.** Groq's daily limit was reached after 21 requests, and Gemini took over for the rest without an error. In the run before, Groq's model answered everything.
+- **Even 100% would be no test on unseen requests.** The 40 requests are only 13 different sentences, with different profiles. We knew them while building Genie, the instructions to the
   model use some of the same words as examples ("make it two", "something nice"), and the two fixes below were made for exactly the 10 failures of the first run.
 - **What failed in the first run.** Nine times, an empty search ended in a question like "May I relax the price?" without saying that there is nothing. Twice of these, Genie even offered to
   relax the user's soy allergy; no such dish reached the cart. Once, it could not look up a restaurant by name. Now our code, and not the model, says what was not found, and the search
   accepts a restaurant name.
-- **Passed, but not good.** Reading all 40 answers of the final run shows some weak ones. To "make it two", Genie once asked "How many portions would you like?" (18). It asked a needless question before it chose
-  jain food (30). It offered another fried rice in Hyderabad, where there is none (40). And it chose a snack or plain rice as a "dinner" (7, 21, 35). The judge does not check any of this.
+- **Passed, but not good.** Reading all 40 answers of the final run shows some weak ones. For "jain food" in Chennai, the model searched for North Indian food, which nobody had asked for, and found none (30).
+  It chose a snack or only rice as a "dinner" (7, 14, 21, 35). And it offered chicken fried rice, without checking that there is one, to somebody who can't have egg (33). The judge does not check any of this.
 - **Infeasible by data.** 17 requests ask for something that the user's city does not have, such as Chinese food without soy. Each one is
   [proved from the raw files](evals/results/real.md#infeasible-by-data), without our search, ranking, radius or delivery times.
 - **What this does not show.** Each request ran once, and a model does not answer the same way every time. For an impossible request, the judge only looks for words of denial
-  in the answer, such as "no" or "nothing"; its check of orders is stricter. The first model answered everything, so the run says nothing about the two that stand in for it. No request that can
-  be ordered costs more than ₹2,000, so only the tests cover the second question for big orders. Voice, old orders and swaps are not in these requests either.
+  in the answer, such as "no" or "nothing"; its check of orders is stricter. No request that can be ordered costs more than ₹2,000, so only the tests cover the second question for big orders.
+  Voice, old orders, swaps, sides and lifted price limits are not in these requests either.
 
 Run it yourself, with a key in `.env`: `.venv\Scripts\python -m evals.run`. It keeps finished requests, so in a fresh clone there is nothing left to do:
 move `evals/results/real.jsonl` away to start from zero. With `--practice` it needs no key, but the keyword matcher fails many requests, because it is no language model.
@@ -171,7 +180,7 @@ The API docs are at http://127.0.0.1:8000/docs, the MCP server at http://127.0.0
 **With the real models:** copy `.env.example` to `.env`, put in a `GROQ_API_KEY` or a `GEMINI_API_KEY` (better both), and start without `-Practice` or
 `GENIE_FAKE_MODEL=1`. [All settings](docs/reference.md#settings).
 
-**Tests:** `.venv\Scripts\python -m pytest` (macOS and Linux: `.venv/bin/python -m pytest`). They use a temporary database and take about three minutes. With `--postgres` they run
+**Tests:** `.venv\Scripts\python -m pytest` (macOS and Linux: `.venv/bin/python -m pytest`). They use a temporary database and take about four minutes. With `--postgres` they run
 on the database in `TEST_DATABASE_URL`. The web page has its own tests, for voice (with a pretend speech engine), the saved chat, old orders and places: `npm --prefix frontend test`.
 
 ## Known limits
@@ -187,6 +196,7 @@ on the database in `TEST_DATABASE_URL`. The web page has its own tests, for voic
 - **Voice depends on the browser.** How sure it says it is differs from browser to browser. Ours is one limit for all (0.6), chosen without real recordings. If a browser never says how
   sure it is, a spoken "yes" always gets a second question; the button and typing work. On iPhones with iOS 27, a [bug in Safari](https://bugs.webkit.org/show_bug.cgi?id=321436) can make
   the second recording deaf, mostly when Genie is muted. Then Genie says that it heard nothing; wait a minute, or type.
+- **"Any price" knows a list of wordings,** such as "no limit", "forget the budget" and "whatever it costs". Another wording leaves the limit in place. Then Genie says what it would cost and asks.
 - **Small spelling mistakes** in a dish name are corrected, and big ones are not.
 - **"My usual" knows a few wordings,** in English and a little Hindi. A sentence that it does not know goes to the model, which cannot see old orders. **Your orders** always works, and shows the latest 30.
 - **The chat is kept for one tab.** It comes back after a reload, but not in a second tab, on another device or after signing out. Orders and the cart are on the server and always come back.

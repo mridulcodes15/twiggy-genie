@@ -238,6 +238,7 @@ class MenuResponse(BaseModel):
 
 
 class SearchResult(RestaurantOut):
+    # Sides count only in matching_dishes and dishes, and for the numbers below only if nothing else was found: see sides.py.
     matching_dishes: int  # dishes that fit the filters AND are safe for this user
     price_from: int  # cheapest matching dish
     typical_price: int  # the middle one of the matching dishes: half of them cost less, half cost more
@@ -268,7 +269,7 @@ MAX_QUANTITY = 50  # of one dish in one cart: enough for an office, stops typos 
 
 
 # Never a name: one restaurant can have several dishes with the same name.
-DishId = Annotated[str, Field(description="A dish id such as D0001, from get_menu or search_restaurants.")]
+DishId = Annotated[str, Field(description="A dish id such as D0001 (S0001 for a side), from get_menu or search_restaurants.")]
 Quantity = Annotated[int, Field(ge=1, le=MAX_QUANTITY)]
 
 NewQuantity = Annotated[int, Field(ge=0, le=MAX_QUANTITY, description="The new quantity. 0 removes the dish.")]

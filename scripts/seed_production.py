@@ -1,9 +1,9 @@
-"""Creates the tables and loads the restaurants and dishes into the Postgres database in DATABASE_URL.
+"""Creates the tables and loads the restaurants, dishes and sides into the Postgres database in DATABASE_URL.
 
     python scripts/seed_production.py
 
-Run it once before the first deployment. Running it again is safe: it only adds what is missing. The README shows how
-to set DATABASE_URL without leaving it in your command history. This script never prints the address.
+Run it once before the first deployment. Running it again is safe: it only adds what is missing, for example the sides
+in a database from before 27 December 2026. It never changes or removes anything. The README shows how to set DATABASE_URL without leaving it in your command history. This script never prints the address.
 """
 import sys
 from pathlib import Path

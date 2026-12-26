@@ -11,6 +11,7 @@ from mcp.client.streamable_http import streamable_http_client
 from .catalogue import SPICE_WORDS, by_name, worth
 from .mcp_server import mcp_app
 from .schemas import MenuDish
+from .sides import is_side
 from .simulator import FINISHED
 
 TOOL_SECONDS = 15
@@ -178,7 +179,10 @@ def for_model(name: str, result: ToolResult) -> str:
             lines.append(f"(+{len(places) - MAX_PLACES} places)")
     elif name == "get_menu":
         lines = [data["restaurant"]["name"] + ("" if data["restaurant"]["is_open"] else ", CLOSED")]
-        lines += [_dish_line(dish) for dish in with_options([d for d in data["dishes"] if d["allowed"]])]
+        dishes = with_options([d for d in data["dishes"] if d["allowed"]])
+        lines += [_dish_line(dish) for dish in dishes if not is_side(dish["id"])]
+        if sides := [_dish_line(dish) for dish in dishes if is_side(dish["id"])]:
+            lines += ["Sides, only for a user who asks for them:", *sides]
         if blocked := {dish["name"] for dish in data["dishes"] if not dish["allowed"]}:
             lines.append("Not allowed for this user: " + ", ".join(sorted(blocked)))
     elif name == "add_restriction":
@@ -222,7 +226,7 @@ TRIED = {
 
 def for_people(reason: str) -> str:
     """The shop's reason without what only programs need: dish ids, and "Not allowed", which is clear already."""
-    return re.sub(r" \(D\d+\)|Not allowed: |This order cannot be placed\. ", "", reason)
+    return re.sub(r" \([DS]\d+\)|Not allowed: |This order cannot be placed\. ", "", reason)
 
 
 def summary(name: str, arguments: dict, result: ToolResult, removed: str = "") -> str:

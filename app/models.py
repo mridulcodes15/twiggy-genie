@@ -5,6 +5,7 @@ from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, Text, UniqueCo
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+from .sides import is_side
 
 # The only values the dataset uses. The loader refuses anything else.
 VegType = Literal["veg", "egg", "nonveg"]
@@ -77,7 +78,7 @@ class Restaurant(Base):
 class Dish(Base):
     __tablename__ = "dishes"
 
-    id: Mapped[str] = mapped_column(String(8), primary_key=True)  # "D0001"
+    id: Mapped[str] = mapped_column(String(8), primary_key=True)  # "D0001", or "S0001" for a side: see sides.py
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     veg_type: Mapped[str] = mapped_column(String(10))  # a VegType
@@ -89,6 +90,10 @@ class Dish(Base):
     rating: Mapped[float]
 
     restaurant: Mapped[Restaurant] = relationship(back_populates="dishes")
+
+    @property
+    def is_side(self) -> bool:
+        return is_side(self.id)
 
 
 # ---------- Per-user data: every query on these filters by user_id ----------

@@ -69,9 +69,9 @@ def health():
 
 @app.get("/health/db")
 def health_db(db: Session = Depends(get_db)):
-    """Can we read a dish? The exact reason stays out of the answer: it can contain the database's address."""
+    """Can we read a dish of the dataset? Sides alone are no menu, and without them the app works too. The exact reason stays out of the answer: it can contain the database's address."""
     try:
-        dish = db.scalar(select(Dish.id).limit(1))
+        dish = db.scalar(select(Dish.id).where(Dish.id.startswith("D")).limit(1))
     except SQLAlchemyError:
         raise HTTPException(503, "The database is not reachable, or its tables are missing")
     if dish is None:

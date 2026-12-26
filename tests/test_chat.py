@@ -622,7 +622,7 @@ def test_the_budget_in_our_own_warning_is_no_limit(talk, login, shop):
 
     assert not talk(me, "under 400 please", [set_cart(D0605=2)], "Too expensive.").all("preview")
     assert talk(me, "ok, 500 is fine", [set_cart(max_total=500, D0605=1)]).all("preview")  # here the user names it
-    assert not talk(me, "make it two", [set_cart(max_total=500, D0605=2)], "Too expensive.").all("preview")
+    assert not talk(me, "make it two", [set_cart(max_total=500, D0605=2)]).all("preview")
 
 
 def test_a_limit_counts_even_if_the_model_forgets_it(talk, login, shop):
@@ -976,7 +976,7 @@ def test_a_long_wait_is_said_with_something_quicker_from_the_same_restaurant(cli
     events = talk(me, "jeera rice", [("search_restaurants", {})], [set_cart(D1019=1)])
     assert events.all("preview")[0]["cart"]["eta_minutes"] == 64
     name, minutes = WAIT.search(events.text).groups()
-    menu = client.get("/api/restaurants/R041/menu", headers=me).json()["dishes"]
+    menu = [d for d in client.get("/api/restaurants/R041/menu", headers=me).json()["dishes"] if d["id"].startswith("D")]  # no sides
     assert int(minutes) == min(d["eta_minutes"] for d in menu if d["allowed"])
     assert any(d["name"] == name and d["eta_minutes"] == int(minutes) and d["allowed"] for d in menu)
 

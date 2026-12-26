@@ -971,3 +971,57 @@ The sign-up itself always did, so both share one limit: 40 calls per hour and IP
 The old results are kept as `evals/results/real-2026-12-25.*`; `real.*` is the final run. The run was paused after 24 requests. That is safe, because every result carries the version of the code it ran on, and all 40 are the same.
 The README also names passes that the judge accepts and a person would not praise. Nothing was fixed or repeated after the run, because a fix would again mix two versions.
 Considered: showing only 40 of 40 (hides that the fixes were made for these requests); one file with both runs (the report would mix them again).
+
+**189. "Any price", "no limit" and "forget the budget" lift the price limit.** Before, only a new number could replace a limit from earlier in the chat, and the live page held people to ₹400 for the rest of it. Our code reads a
+list of wordings (`NO_LIMIT` in `agent.py`). It lifts the limit in rupees and nothing else: the diet, the allergies and the second yes above ₹2,000 are checked in other places, which never see these words. Models go on passing
+the old number, so our code drops it after that. "Don't forget the budget" and "no limit on spice" lift nothing. "Forget the budget, up to 600" sets 600.
+Considered: letting the model decide (it had passed the old number itself); letting a limit count for one message only (then "make it two" would forget it, see 94).
+Limit: a wording that is not in the list lifts nothing. A new number or a yes to Genie's question (191) always works.
+
+**190. Genie's own sentence never names another price than the cart.** Live, a model wrote "₹341 … ₹682" above a cart with ₹544. Two causes, two rules. What a model writes before it uses a tool is taken back (`text_reset`),
+because it describes a plan and not the result. And a final answer of the model with a price that is neither in the cart, nor of another dish it found, nor named by the user goes back to it once. If it is wrong again, our
+code shows the cart instead. Twice the price is fine, for two portions. After a question such as "how much is …" other prices are fine too.
+Considered: forbidding prices in the model's text (then it cannot answer "how much is the dosa?"); correcting the number in the text (we cannot know which dish it meant).
+
+**191. Over the limit, our code says why, what it would cost, and asks "Shall I do it anyway?"** Live, a model asked "Would you like a different dish, or should I keep a single serving?" without a reason. A yes lifts the limit
+and shows the preview, which needs its own yes. So the first yes never orders. If the cart had something in it, the model gets no second try, except in a swap: a real one had thrown the main dish out, so that two portions of rice
+fitted. The same yes works for "Without the limits I have … for ₹100. Shall I take that?": before, that yes was held to the old limit.
+Considered: ending with "say any price" (one more thing to learn); asking the model for the sentence (it had the reason, and left it out).
+
+**192. A clear request goes straight to the preview.** Live, Genie once asked "Want to add it to your cart?" for "something mild under ₹400". The prompt now forbids it. And if a model found dishes, did not fill the cart and asks to add
+one, it has to answer once more, before the user sees it. If the user wanted to know something ("what dosas do you have?"), its question stays.
+Considered: letting our code take the first dish (it does not know the number of portions). Limit: a model that asks twice is not stopped.
+
+**193. We added sides: Roti, Plain Rice and Jeera Rice, 345 in all.** The dataset has curries, but no bread and no plain rice. They are in `data/sides.json`, not in the dataset files, with ids from S0001. So everybody can tell
+them from the dataset's dishes, and no table had to change: a side is a row in `dishes`. 15 North Indian places have their own Jeera Rice and get none from us. `scripts/make_sides.py` writes the file, so each number has a reason:
+a price per price band (roti ₹20 to ₹30, plain rice ₹60 to ₹100, jeera rice ₹90 to ₹140, below the dataset's cheapest Jeera Rice in each band), and 5 or 8 minutes. The roti has no butter, so only gluten. Nobody has rated a side: it
+carries its restaurant's rating, and Genie does not mention it.
+Considered: a column "is a side" (a change of tables); the dataset's own price for Jeera Rice (₹184 to ₹409 is the price of a dish).
+
+**194. A side is found only by its name.** Roti, chapati, plain rice, jeera rice, rice and chawal, with small spelling variants of chapati. "Lemon rice" is a dish and finds what it always did. Without this, a roti with 8 minutes
+and ₹20 would win every search for something cheap, quick or mild. A menu with a spice filter has none, because "something mild from here" is not a wish for plain rice. Before the sides are loaded, "chawal" finds the rice dishes.
+Considered: showing sides in every search but last (every number and list would change, also for the graders' tests).
+
+**195. All other searches answer exactly as before, and a test proves it.** `tests/search_answers.json` holds fingerprints of about 1,000 answers for 14 users, recorded with the unchanged code on 27 December. `test_sides.py` compares
+them with a database without sides and with one that has them: every field, the order, the reasons, and the text that Genie's model reads. Some of them also run on Postgres. The sides count neither for the ranking, the typical price, the
+delivery time nor the choice of a restaurant, unless a search found nothing else there. For "rice", places with a rice dish of their own come first.
+Considered: comparing only "with" and "without" in today's code (a change that hits both would stay hidden).
+
+**196. A side comes from the restaurant of the main dish.** The search looks there first, as for every wish (106). If the model puts a roti from elsewhere next to a dal, our code takes the roti of the dal's restaurant. If that one has none
+that fits, Genie says so and moves nothing. Considered: leaving it to the model (it sees only ids, and the shop would refuse the mixed cart).
+
+**197. Next to a curry, Genie mentions the sides in a statement and not in a question.** "Good with it: Roti (₹30) or Plain Rice (₹100). Just say so." The next plain yes must mean the preview and nothing else (77). It comes once, for
+eight curries by name, only with sides that this user may eat, and only if they still fit the limit or the usual budget.
+Considered: for every main dish (nobody wants a roti with a dosa or a biryani); adding one unasked (never).
+
+**198. First deploy, then load the sides.** The new code works without them. The old code would show them in every search. `seed_production.py` adds only sides whose id is missing, changes and deletes nothing, and prints three
+counts. `/health/db` looks for a dish of the dataset, so sides alone are never "ok".
+Considered: loading them when the app starts (no work at startup, see 125).
+
+**199. The judge of the evals knows the sides, and they fulfil no wish.** Without that, it would call every side "unsafe", because it did not know the id. The food rules hold for them. But a side counts neither as the wanted dish nor
+as a proof that a request is possible, so the 40 requests are judged exactly as before.
+
+**200. The final run is the one on the final code, 39 of 40, and not the better one before it.** The code changed after 40 of 40, so all 40 ran once more. The failure (40) is a mistake of the judge: it skips "no egg" as a wish
+("no egg, please") and so did not see the denial in "I found no egg fried rice". The answer was right. We still count it, did not touch the judge and did not run it again. The run of 26 and 27 December is kept as
+`real-2026-12-27.*`. This replaces the numbers in 188.
+Considered: correcting the judge and judging the same answers again (a rule changed after the result proves nothing); keeping 40 of 40 as the headline (it belongs to code that is no longer live).

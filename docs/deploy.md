@@ -46,7 +46,10 @@ $env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "Paste the addre
 Remove-Item Env:DATABASE_URL
 ```
 
-It must print `restaurants: 120` and `dishes: 3000`. Running it again changes nothing. The app never does this by itself.
+It must print `restaurants: 120`, `dishes: 3000` and `sides: 345`. Running it again changes nothing. The app never does this by itself.
+
+**A database from before 27 December 2026** has no sides yet. Deploy the new code first, and then run these three commands once more: they add only the
+sides. The new code works without them. The old code would show them in every search.
 
 **3. The backend.** Push the repository. In Vercel: **Add New > Project**, choose the repository, leave **Root Directory** as it is, and add the
 variables of the backend, still without `ALLOWED_ORIGINS`. Press **Deploy**, and note the address under **Domains**.

@@ -41,7 +41,8 @@ type ChatEvent =
   // A piece of Genie's answer. Add it to the current bubble. After any other event, start a new bubble.
   | { event: "text"; data: { text: string } }
 
-  // Forget the text since the last other event: the answer broke off, and a new one starts from the beginning. Rare.
+  // Forget the text since the last other event: the answer broke off, or it was only what the model said
+  // before it used a tool. What comes next replaces it.
   | { event: "text_reset"; data: {} }
 
   // A tool begins. `summary` is ready to show.

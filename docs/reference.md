@@ -80,6 +80,12 @@ It is part of the profile. With a test token it is 500 rupees for one whole orde
 `GET /api/restaurants?sort=best_match` puts well rated and quick places first. Without `sort`, places with more fitting dishes come first, as in `search_restaurants`.
 `typical_price` is the middle price of the dishes that this user can have there.
 
+## Sides
+
+Roti, Plain Rice and Jeera Rice are ours and not from the dataset (`data/sides.json`, ids from S0001). `get_menu` lists them at the end, unless a spice filter is set.
+`search_restaurants` finds them only if `dish` is roti, chapati, plain rice, jeera rice, rice or chawal. They count in `matching_dishes` and `dishes` of such a search. They do not
+count for `choice`, and for `price_from`, `typical_price`, `eta_minutes` and the order of the places only where nothing else was found. The cart, the food rules and orders treat them like any dish.
+
 ## Suggestions
 
 `GET /api/suggestions` returns up to four example messages for an empty chat. Each finds something for this user.

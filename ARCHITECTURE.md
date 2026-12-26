@@ -95,7 +95,9 @@ flowchart TD
     K -- no --> C[Close the preview. Ask the model]
     C --> D{Does it want tools?}
     D -- no --> E0{Was the last search empty?}
-    E0 -- no --> E[Its text is the answer]
+    E0 -- no --> E1{"Over the price limit, a wrong price, or a needless #quot;Want to add it?#quot;?"}
+    E1 -- no --> E[Its text is the answer]
+    E1 -- yes --> E3[Our code explains the limit, or the model answers once more]
     E0 -- yes --> E2[Our code says what was not found, and offers other dishes]
     D -- yes --> F[Call them over MCP]
     F --> H{Is a new preview open?}
@@ -116,6 +118,7 @@ costs one more message and no money (93).
 - the wish needs another restaurant and would throw dishes out of the cart that the user did not mention. The model decides this too. Or
 - a search found nothing. Then our code speaks and not the model: what was not found, and either the dish that is there without the price or time limit, or up to three
   other dishes. It never offers to relax a diet or an allergy (139). Or
+- something would cost more than the user's limit. Our code says why and what it would cost, and asks "Shall I do it anyway?" (191). Or
 - our code needs one answer: which old order is meant, whether it may replace a cart (178, 180), or how much "my budget" is, if the user never named one (170).
 
 **Who does what in a turn**
@@ -131,6 +134,8 @@ costs one more message and no money (93).
 - **An old order** is found and put into the cart by our code, without a model (180). See [the next part](#ordering-again).
 - **A swap** stays at the restaurant of the cart if it has a dish that fits (106). It brings another dish, not the same one in another size (151). "Less spicy" means at least one
   level below the dish that is replaced (91).
+- **A price limit** holds until an order, until a new number, or until the user says something like "any price" (189).
+- **A side** comes from the restaurant of the main dish (196). Next to a curry, Genie mentions what there is (197).
 - **The usual budget** from the profile only gives a warning in the preview (17). It becomes a limit when the user says something like "within my budget" (150). Somebody who never named one gets no warning (170).
 
 **The models** are tried in order: Groq, Gemini, a smaller Groq model (73). A limit or an error moves on to the next one, also within a turn. A model that failed rests for a while. If
@@ -171,7 +176,7 @@ unknown confidence, orders and cancels nothing: Genie shows a new preview and as
 | Each cart and order belongs to one user | The user comes only from the token. Other people's ids look like they do not exist (25, 31) |
 | The address does not come from a chat | No tool has an input for it (26) |
 
-**Enforced in code, for Genie only:** a plain yes before every order (76, 77), a second question after a spoken yes that was hard to hear (154), a price limit like "under ₹400" or "within my budget" read from the user's own message (94, 150), clear sentences like "allergic to
+**Enforced in code, for Genie only:** a plain yes before every order (76, 77), a second question after a spoken yes that was hard to hear (154), a price limit like "under ₹400" or "within my budget" read from the user's own message (94, 150) and lifted only by it (189), no other price than the cart's in Genie's sentences (190), clear sentences like "allergic to
 peanuts" found without the model (104), the words after an empty search (139), and no cancelled order unless the user wrote "cancel" or said yes to that question (147).
 
 **Only asked in the prompt.** No code guarantees these:
@@ -197,12 +202,13 @@ peanuts" found without the model (104), the words after an empty search (139), a
 `python -m evals.run` starts the real server on a new SQLite file and plays a user: the sentence of an intent, then "yes" to the preview. The judge is code. It reads the cart and the
 order from the database and the raw files in `data/`. It does not use our own safety rules, so it can catch a mistake in them (134).
 
-17 of the 40 intents ask for something that the user's city does not have. Genie passes those if it says so (135). `evals/proof.py` proves each one from the raw files alone, without
+17 of the 40 intents ask for something that the user's city does not have. Genie passes those if it says so (135). Our own sides fulfil no wish (199). `evals/proof.py` proves each one from the raw files alone, without
 our search, ranking, radius or delivery times (142). Results: [README](README.md#eval-results), and the [full report](evals/results/real.md).
 
 ## Tables and files
 
-- `restaurants`, `dishes`: the dataset with its own ids. Read-only after loading.
+- `restaurants`, `dishes`: the dataset with its own ids (R001, D0001). Read-only after loading. `dishes` also has our own sides, from S0001:
+  Roti, Plain Rice and Jeera Rice. Only the full menu and a search by their name show them, and they count for no ranking (193 to 195).
 - `users`, `api_tokens`: profiles, and hashes of tokens.
 - `cart_items`: one row per dish in a user's cart.
 - `confirmations`: one-time ids that allow an order.
@@ -221,6 +227,7 @@ our search, ranking, radius or delivery times (142). Results: [README](README.md
 | `app/restrictions.py` | Makes the food rules stricter, never looser |
 | `app/eta.py` | Delivery time |
 | `app/catalogue.py` | Search and menus |
+| `app/sides.py` | What a side is, and the words that ask for one. `scripts/make_sides.py` writes `data/sides.json` |
 | `app/suggestions.py` | What to tap in an empty chat, if it finds something for this user |
 | `app/cart.py` | Cart, and the per-user lock |
 | `app/profile.py` | The two answers of a new user, and later changes by the user's own tap. The only place that can loosen the rules, next to `PUT /api/me` |

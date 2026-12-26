@@ -1,4 +1,4 @@
-"""Load restaurants and dishes from data/ into the database.
+"""Load restaurants, dishes and sides from data/ into the database.
 
 The app never does this by itself. Run it once for a new database, and again whenever you like:
 
@@ -47,6 +47,11 @@ class DishRow(BaseModel):
     rating: float = Field(ge=0, le=5)
 
 
+class SideRow(DishRow):
+    """Our own additions, with ids that can never be those of a dataset dish: see sides.py."""
+    id: str = Field(pattern=r"^S\d{4}$")
+
+
 def _read_json(name: str) -> list[dict]:
     with open(DATA_DIR / name, encoding="utf-8") as f:
         return json.load(f)
@@ -71,8 +76,17 @@ def load_catalogue(db: Session) -> bool:
     return True
 
 
+def load_sides(db: Session) -> int:
+    """Add the sides that are not there yet, and return how many that were. It changes and removes nothing."""
+    there = set(db.scalars(select(Dish.id).where(Dish.id.startswith("S"))))
+    missing = [row for row in (SideRow(**row) for row in _read_json("sides.json")) if row.id not in there]
+    db.add_all(Dish(**row.model_dump()) for row in missing)
+    db.commit()  # one transaction, as above
+    return len(missing)
+
+
 def prepare_database() -> dict[str, int]:
-    """Create missing tables, load the catalogue if it is missing, and count both. Safe to run twice."""
+    """Create missing tables, load what is missing, and count everything. Safe to run twice."""
     Base.metadata.create_all(engine)
     # create_all() never changes a table that exists. An older one would fail later, in front of a user.
     for table in Base.metadata.sorted_tables:
@@ -82,7 +96,11 @@ def prepare_database() -> dict[str, int]:
                              "Use a new, empty database.")
     with SessionLocal() as db:
         load_catalogue(db)
-        return {model.__tablename__: db.scalar(select(func.count()).select_from(model)) for model in (Restaurant, Dish)}
+        load_sides(db)
+        count = lambda query: db.scalar(select(func.count()).select_from(query.subquery()))
+        return {"restaurants": count(select(Restaurant.id)),
+                "dishes": count(select(Dish.id).where(Dish.id.startswith("D"))),
+                "sides": count(select(Dish.id).where(Dish.id.startswith("S")))}
 
 
 if __name__ == "__main__":

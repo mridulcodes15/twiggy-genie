@@ -19,6 +19,7 @@ from .eta import find_city, travel_minutes
 from .models import Dish, Restaurant, User
 from .rules import dish_allowed, unknown_allergens
 from .schemas import ListFilters, MenuDish, MenuFilters, MenuResponse, RestaurantOut, SearchFilters, SearchResponse, SearchResult
+from .sides import asked_for, is_side
 
 DISHES_PER_RESTAURANT = 3  # examples in a search without a dish name. The menu has them all.
 MIN_CHOICE = 2  # different dishes. A restaurant with less for this user is not offered, unless they asked for it.
@@ -95,7 +96,7 @@ def find_matches(db: Session, user: User, filters: SearchFilters) -> list[Match]
         travel = travel_minutes(restaurant, city, user.location)
         dishes = [d for d in restaurant.dishes if _dish_matches(d, user, filters, travel)]
         if dishes:
-            choice = len({base_name(d.name) for d in restaurant.dishes if dish_allowed(d, user).allowed})
+            choice = len({base_name(d.name) for d in restaurant.dishes if not d.is_side and dish_allowed(d, user).allowed})
             matches.append(Match(restaurant, travel, dishes, choice))
     if filters.dish or filters.cuisine or filters.restaurant or filters.restaurant_id:
         return matches  # they asked for exactly this
@@ -122,24 +123,32 @@ def _search(db: Session, user: User, filters: SearchFilters) -> SearchResponse:
     results = []
     for match in find_matches(db, user, filters):
         shown = match.dishes if filters.dish or filters.restaurant_id else _best(match.dishes)
+        counted = [d for d in match.dishes if not d.is_side] or match.dishes  # a cheap and quick roti says little about a place
         results.append(SearchResult(
             **RestaurantOut.model_validate(match.restaurant).model_dump(),
             matching_dishes=len(match.dishes),
-            price_from=min(d.price for d in match.dishes),
-            typical_price=round(median(d.price for d in match.dishes)),
-            eta_minutes=min(d.prep_minutes for d in match.dishes) + match.travel,
+            price_from=min(d.price for d in counted),
+            typical_price=round(median(d.price for d in counted)),
+            eta_minutes=min(d.prep_minutes for d in counted) + match.travel,
             choice=match.choice,
             dishes=[_menu_dish(d, user, match.travel) for d in shown],
         ))
-    results.sort(key=lambda r: (-r.choice, -worth(r.rating, r.eta_minutes)))
+    results.sort(key=lambda r: (_only_sides(r), -r.choice, -worth(r.rating, r.eta_minutes)))
     return SearchResponse(restaurants=results) if results else _why_nothing(db, user, filters)
+
+
+def _only_sides(place: SearchResult) -> bool:
+    """For "rice", the places that have a rice dish of their own come first, in the same order as without the sides."""
+    return all(is_side(dish.id) for dish in place.dishes)
 
 
 def _as_on_the_menus(db: Session, search: str) -> str | None:
     """'chiken biriyani' -> 'chicken biryani'. None if there is nothing to correct.
     Only words that are on no menu change, and only long ones: a short one is too easily close to another dish, as "thai" is
     to "thali". The corrected search goes through the same safety checks."""
-    known = set().union(*(word_set(name) for name in db.scalars(select(Dish.name).distinct())))
+    if asked_for(word_set(search)):  # "chapati" is no mistake, even if this user can't have one
+        return None
+    known = set().union(*(word_set(name) for name in db.scalars(select(Dish.name).where(Dish.id.startswith("D")).distinct())))
     words = sorted(word_set(search))
     corrected = [(get_close_matches(word, known, n=1, cutoff=0.83) or [word])[0] if word not in known and len(word) >= 5 else word
                  for word in words]
@@ -177,7 +186,8 @@ def _why_nothing(db: Session, user: User, filters: SearchFilters) -> SearchRespo
                               spiciest_level=level)
     if filters.dish:
         city = find_city(user.city)
-        for dish in db.scalars(select(Dish).join(Restaurant).where(Restaurant.city == city, Restaurant.is_open)):
+        for dish in db.scalars(select(Dish).join(Restaurant).where(Restaurant.city == city, Restaurant.is_open)
+                               .order_by(Dish.id)):
             verdict = dish_allowed(dish, user)
             if _name_matches(dish, filters.dish) and not verdict.allowed:
                 travel = travel_minutes(dish.restaurant, city, user.location)
@@ -210,8 +220,11 @@ def word_set(text: str) -> set[str]:
 
 
 def _name_matches(dish: Dish, search: str) -> bool:
-    """Whole words, so 'egg' does not find 'Veggie Bowl'."""
-    wanted = word_set(search)
+    """Whole words, so 'egg' does not find 'Veggie Bowl'. A side is found only by somebody who asks for exactly that."""
+    side = asked_for(word_set(search))
+    if dish.is_side and not side:
+        return False
+    wanted = side or word_set(search)  # side: 'chawal' has become 'rice'
     return bool(wanted) and wanted <= word_set(dish.name)  # <= means "is a subset of"
 
 
@@ -222,6 +235,8 @@ def _is_called(restaurant: Restaurant, search: str) -> bool:
 
 
 def _dish_matches(dish: Dish, user: User, filters: SearchFilters, travel: int) -> bool:
+    if dish.is_side and not filters.dish:
+        return False
     if filters.dish and not _name_matches(dish, filters.dish):
         return False
     if filters.veg and dish.veg_type != "veg":
@@ -245,13 +260,14 @@ def _menu_dish(dish: Dish, user: User, travel: int | None) -> MenuDish:
 
 
 def get_menu(db: Session, user: User, restaurant_id: str, filters: MenuFilters = MenuFilters()) -> MenuResponse:
-    """The menu. Dishes the user must not eat stay in the list, marked with the reason."""
+    """The menu. Dishes the user must not eat stay in the list, marked with the reason.
+    The sides are at the end. With a filter they are left out: "something mild" is not a wish for plain rice."""
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
         raise HTTPException(404, "No restaurant with that id")
     travel = travel_minutes(restaurant, user.city, user.location)
     dishes = [_menu_dish(d, user, travel) for d in sorted(restaurant.dishes, key=lambda d: d.id)
-              if _spice_fits(d, filters)]
+              if _spice_fits(d, filters) and not (d.is_side and filters != MenuFilters())]
     return MenuResponse(restaurant=RestaurantOut.model_validate(restaurant), dishes=dishes)
 
 
@@ -263,7 +279,7 @@ def search_route(filters: Annotated[ListFilters, Query()],
                  user: User = Depends(current_user), db: Session = Depends(get_db)):
     answer = search_restaurants(db, user, filters)
     if filters.sort == "best_match":
-        answer.restaurants.sort(key=lambda place: -worth(place.rating, place.eta_minutes))
+        answer.restaurants.sort(key=lambda place: (_only_sides(place), -worth(place.rating, place.eta_minutes)))
     return answer
 
 

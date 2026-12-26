@@ -72,6 +72,8 @@ const LOOKS: Record<string, Look> = {
   "Chilli Paneer": { food: "curry", base: "#b2331d", bits: "#ffeac0", shape: "cube" },
   "Veg Manchurian": { food: "curry", base: "#7a3a1b", bits: "#a65a2a", shape: "ball" },
   "Jeera Rice": { food: "rice", base: "#fdf6e2", bits: "#8a6a3c" },
+  "Plain Rice": { food: "rice", base: "#fffdf5", bits: "#f3ead2" },
+  "Roti": { food: "bread", base: "#e6c08a", bits: "#c98f4e" },
   "Lemon Rice": { food: "rice", base: "#f9d548", bits: "#c07a35", shape: "ball" },
   "Rava Upma": { food: "rice", base: "#f3e0ac", bits: "#c98b4a", shape: "ball" },
   "Egg Fried Rice": { food: "rice", base: "#f1d9a0", bits: "#ffc52e", shape: "cube" },

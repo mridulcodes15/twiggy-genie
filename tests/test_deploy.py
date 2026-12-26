@@ -77,7 +77,7 @@ def test_health_answers_without_a_database():
 
 # ---------- The seed command ----------
 
-COUNTS = "restaurants: 120\ndishes: 3000\n"
+COUNTS = "restaurants: 120\ndishes: 3000\nsides: 345\n"
 
 
 def test_seeding_twice_gives_the_same(tmp_path):
